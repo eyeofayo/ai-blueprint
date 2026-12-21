@@ -38,6 +38,6 @@ It needs Node.js 18 or newer. Asking Claude to change the words of a diagram als
 
 ## Made with Scaffolding
 
-AI Blueprint is drawn with [Scaffolding Components](https://github.com/eyeofayo/scaffolding-components), the skill that has Claude explain with cards, flows, charts and boards instead of walls of text, and it follows the look of [Scaffolding](https://scaffolding.one), the app template by Eccco. Use the two together: the skill draws in the chat, AI Blueprint keeps what it drew.
+AI Blueprint is drawn with Scaffolding Components, the skill that has Claude explain with cards, flows, charts and boards instead of walls of text, and it follows the look of [Scaffolding](https://scaffolding.one), the app template by Eccco. Use the two together: the skill draws in the chat, AI Blueprint keeps what it drew.
 
 CC BY-NC 4.0 with the additional permission in LICENSE.
