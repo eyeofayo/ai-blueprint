@@ -1,0 +1,473 @@
+// The planner as a Claude artifact, read from the artifact's own storage. Projects down the left, the page in the
+// middle, what is on it down the right, and every page in the round button's menu. The mod writes the diagrams and
+// tickets there as they are made; what is changed here is written there too, and the mod brings it back.
+{
+  const ALL = 'Everything'
+  const STAGES = [['design', 'Design'], ['ready', 'Ready'], ['building', 'Building'], ['testing', 'Testing'], ['waiting', 'Waiting'], ['done', 'Done']]
+  const LOOK = { design: ['design', 'ti-palette', '--text-design'], ready: ['', 'ti-circle', '--text-secondary'], building: ['accent', 'ti-progress', '--text-accent'], testing: ['testing', 'ti-flask', '--text-testing'], waiting: ['warning', 'ti-clock', '--text-warning'], done: ['success', 'ti-circle-check', '--text-success'] }
+  const OLD = { decide: 'design', yours: 'ready' }
+  const el = (tag, set = {}, ...kids) => {
+    const n = document.createElement(tag)
+    for (const [k, v] of Object.entries(set)) {
+      if (k.startsWith('on')) n[k] = v
+      else if (v !== false && v != null) n.setAttribute(k, v === true ? '' : v)
+    }
+    n.append(...kids.flat(9).filter(x => x || x === 0))
+
+    return n
+  }
+  const put = (node, ...kids) => node.replaceChildren(...kids.flat(9).filter(x => x || x === 0))
+  const icon = name => el('i', { class: `ti ti-${name}`, 'aria-hidden': 'true' })
+  const stageBadge = (s, n) => el('span', { class: `sc-badge ${LOOK[s][0]}` }, icon(LOOK[s][1].slice(3)), n)
+  const youBadge = onclick => el('span', { class: 'sc-badge danger', ...(onclick && { role: 'button', tabindex: 0, onclick }) }, icon('user-exclamation'), 'Waiting on you')
+  const [left, main, right, fab] = ['left', 'page', 'right', 'fab'].map(id => document.getElementById(id))
+  const tickets = new Map()
+  const drawings = new Map()
+  let plan = { projects: [], lists: [] }
+  let db
+  const state = { stage: '', peek: null, menu: false, filter: '', doneAll: false, adding: false, shown: '', naming: '', sure: '' }
+  let frame
+  const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()
+  const slug = text => String(text).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page'
+
+  // Tickets kept before the five stages are read as the new ones.
+  const ticketOf = one => (OLD[one.state] ? { ...one, state: OLD[one.state], you: true } : one)
+  const allTickets = () => [...tickets.values()].map(ticketOf).filter(one => LOOK[one.state]).sort((a, b) => a.id - b.id)
+  const projects = () => {
+    const list = allTickets()
+    const much = name => list.filter(one => same(one.group, name)).length
+    const names = [...(plan.projects ?? []), ...list.map(one => one.group), ...[...drawings.values()].map(one => one.project)].filter(one => one && !same(one, ALL))
+
+    return [ALL, ...names.filter((one, at) => names.findIndex(each => same(each, one)) === at).sort((a, b) => much(b) - much(a))]
+  }
+  const inProject = p => allTickets().filter(one => p === ALL || same(one.group, p))
+  const youCount = p => inProject(p).filter(one => one.you && one.state !== 'done').length
+  // A project's diagrams, one page per name, newest first; each page holds its versions.
+  const diagramsOf = p => {
+    const pages = []
+    for (const one of [...drawings.values()].sort((a, b) => b.made - a.made)) {
+      if (!same(one.project, p)) continue
+      const there = pages.find(each => same(each.page, one.page))
+      if (there) there.versions.push(one)
+      else pages.push({ page: one.page, versions: [one] })
+    }
+
+    return pages
+  }
+  const listsOf = p => (plan.lists ?? []).filter(one => same(one.project, p)).map(one => one.name)
+
+  // Where the reader is: a plain #project or #project--page.
+  const here = () => {
+    const [first, second = ''] = location.hash.slice(1).split('--')
+    const project = projects().find(one => slug(one) === first) ?? ALL
+    const pages = ['Board', ...(project === ALL ? ['Bubble'] : []), ...listsOf(project), ...diagramsOf(project).map(one => one.page)]
+
+    return { project, page: pages.find(one => slug(one) === second) ?? 'Board' }
+  }
+  const go = (project, page = 'Board') => {
+    state.menu = false
+    state.filter = ''
+    location.hash = page === 'Board' ? slug(project) : `${slug(project)}--${slug(page)}`
+  }
+
+  // A page that changed since it was last opened carries a dot; what was seen is this browser's own business.
+  const marks = (() => { try { return JSON.parse(localStorage.getItem('seen')) ?? {} } catch { return {} } })()
+  const remember = () => { try { localStorage.setItem('seen', JSON.stringify(marks)) } catch { /* only the dots are lost */ } }
+  const isNew = (project, d) => (marks[`${slug(project)}--${slug(d.page)}`] ?? marks.since ?? 0) < d.versions[0].made
+
+  const toast = text => { const t = el('div', { class: 'toast', role: 'status' }, text); document.body.append(t); setTimeout(() => t.remove(), 3200) }
+  const write = async (path, fields, how = 'update') => {
+    if (!db) return toast('Still connecting. Try again in a moment.')
+    await db.doc(path)[how](fields).catch(() => toast('That could not be saved. Try again.'))
+  }
+  const change = (one, fields) => {
+    const was = tickets.get(String(one.id)) ?? one
+    const log = fields.state && fields.state !== ticketOf(was).state ? { log: [...(was.log ?? []), [Date.now(), fields.state]] } : {}
+    const next = { ...(OLD[was.state] && { state: OLD[was.state], you: true }), ...fields, ...log, edited: Date.now() }
+    tickets.set(String(one.id), { ...was, ...next })
+    draw()
+    write(`tickets/${one.id}`, next)
+  }
+  const addTicket = (title, project, page) => {
+    // Numbers given here start far from the ones given on the computer, so two made at once never meet.
+    const id = Math.max(100000, ...[...tickets.values()].map(one => one.id)) + 1
+    const one = { id, title: title.slice(0, 120), state: 'ready', you: true, note: '', group: project === ALL ? '' : project, ...(page && page !== 'Board' && { page }), due: '', at: Date.now(), log: [[Date.now(), 'ready']], edited: Date.now() }
+    tickets.set(String(id), one)
+    draw()
+    write(`tickets/${id}`, one, 'set')
+  }
+  const savePlan = next => {
+    plan = { projects: plan.projects ?? [], lists: plan.lists ?? [], ...next, edited: Date.now() }
+    write('planner/plan', { projects: plan.projects, lists: plan.lists, edited: plan.edited }, 'set')
+  }
+  // A small box that asks for a name in place, for a new project or a new ticket page.
+  const namer = (kind, label, hint, done) => {
+    if (state.naming !== kind) return el('button', { class: 'proj', onclick: e => { e.stopPropagation(); state.naming = kind; draw() } }, icon('plus'), el('span', {}, label))
+    const input = el('input', { id: `name-${kind}`, placeholder: hint, 'aria-label': hint })
+    input.onkeydown = e => { if (e.key === 'Escape') { state.naming = ''; draw() } }
+    setTimeout(() => input.focus())
+
+    return el('form', { class: 'ask', onclick: e => e.stopPropagation(), onsubmit: e => { e.preventDefault(); const name = input.value.trim().slice(0, 60); state.naming = ''; if (name) done(name); else draw() } }, input, el('button', { class: 'sc-btn solid xs' }, 'Add'))
+  }
+  const steps = t => (t.points?.length > 0 ? `${t.points.filter(p => p.done).length} of ${t.points.length}` : '')
+
+  const projectButton = p => el('button', { class: 'proj', 'aria-current': String(here().project === p), onclick: () => go(p) },
+    icon(p === ALL ? 'stack-2' : 'folder'), el('span', {}, p),
+    youCount(p) ? el('span', { class: 'sc-badge danger num end', title: `${youCount(p)} waiting on you` }, String(youCount(p))) : el('span', { class: 'sc-badge num end' }, String(inProject(p).length)))
+  const newProject = () => namer('project', 'New project', 'Name of the project', name => { if (!projects().some(one => same(one, name))) savePlan({ projects: [...(plan.projects ?? []), name] }); go(name) })
+  const drawLeft = () => put(left, el('div', { class: 'label' }, 'Projects'), projects().map(projectButton), newProject())
+
+  // A card is dragged to another stage, or pressed to open it beside the board.
+  const dragAble = (card, t) => {
+    card.onpointerdown = down => {
+      if (down.button !== 0 || down.target.closest('.sc-badge.danger')) return
+      let ghost
+      let over
+      const start = [down.clientX, down.clientY]
+      const target = (x, y) => document.elementsFromPoint(x, y).find(n => n.matches?.('.col,.chips .sc-btn'))
+      const move = e => {
+        if (!ghost && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 6) return
+        if (!ghost) {
+          ghost = card.cloneNode(true)
+          ghost.classList.add('ghost')
+          document.body.append(ghost)
+          card.classList.add('dragging')
+        }
+        ghost.style.left = `${e.clientX - 20}px`
+        ghost.style.top = `${e.clientY - 16}px`
+        const now = target(e.clientX, e.clientY)
+        if (now !== over) {
+          over?.classList.remove('over')
+          now?.classList.add('over')
+          over = now
+        }
+      }
+      const up = () => {
+        removeEventListener('pointermove', move)
+        removeEventListener('pointerup', up)
+        if (!ghost) return openPeek(t)
+        ghost.remove()
+        card.classList.remove('dragging')
+        over?.classList.remove('over')
+        const to = over?.dataset.stage
+        if (to && to !== t.state) {
+          change(t, { state: to })
+          toast(`Moved to ${STAGES.find(s => s[0] === to)[1]}`)
+        } else draw()
+      }
+      addEventListener('pointermove', move)
+      addEventListener('pointerup', up)
+    }
+    card.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPeek(t) } }
+  }
+  const cardOf = (t, project) => {
+    const done = t.points?.filter(p => p.done).length ?? 0
+    const card = el('div', { class: 'sc-card card', tabindex: 0, role: 'button', 'aria-label': t.title },
+      el('span', { class: 't' }, t.title),
+      ((t.you && t.state !== 'done') || (project === ALL && t.group)) && el('span', { class: 'meta' },
+        t.you && t.state !== 'done' && youBadge(e => { e.stopPropagation(); openPeek(t, true) }),
+        project === ALL && t.group && el('span', { class: 'sc-badge' }, t.group)),
+      t.points?.length > 0 && el('span', { class: 'steps' }, el('span', { class: 'sc-bar', style: `--c:var(${LOOK[t.state][2]})` }, el('b', { style: `width:${Math.round(done / t.points.length * 100)}%` })), `${done} of ${t.points.length}`))
+    dragAble(card, t)
+
+    return card
+  }
+  const columnOf = ([stage, name], list, project) => {
+    const mine = list.filter(t => t.state === stage)
+    const shown = stage === 'done' && !state.doneAll ? mine.slice(-4).reverse() : mine
+    return el('section', { class: `col${state.stage === stage ? ' shown' : ''}`, 'data-stage': stage, 'aria-label': name },
+      el('div', { class: 'colhead' }, stageBadge(stage, name), el('span', { class: 'sc-badge num' }, String(mine.length))),
+      shown.map(t => cardOf(t, project)),
+      !mine.length && el('div', { class: 'more', style: 'display:flex;align-items:center;justify-content:center' }, `Nothing in ${name}`),
+      stage === 'done' && mine.length > 4 && el('button', { class: 'more', onclick: () => { state.doneAll = !state.doneAll; draw() } }, state.doneAll ? 'Show fewer' : `Show all ${mine.length}`))
+  }
+  const credit = () => el('div', { class: 'credit' }, 'Scaffolding Components · ', el('a', { href: 'https://scaffolding.one', target: '_blank', rel: 'noopener noreferrer' }, 'scaffolding.one'))
+  const crumbOf = (project, page) => el('div', { class: 'crumb' }, el('button', { onclick: () => go(ALL) }, 'AI Blueprint'), project !== ALL && [icon('chevron-right'), el('button', { onclick: () => go(project) }, project)], icon('chevron-right'), el('span', {}, page))
+
+  const adder = (project, page) => {
+    if (!state.adding) return el('button', { class: 'sc-btn xs', onclick: () => { state.adding = true; draw() } }, icon('plus'), 'New ticket')
+    const input = el('input', { id: 'add-ticket', placeholder: 'What needs doing', 'aria-label': 'What needs doing' })
+    input.onkeydown = e => { if (e.key === 'Escape') { state.adding = false; draw() } }
+    setTimeout(() => input.focus())
+
+    return el('form', { class: 'ask', onsubmit: e => { e.preventDefault(); const title = input.value.trim(); state.adding = false; if (title) addTicket(title, project, page); else draw() } }, input, el('button', { class: 'sc-btn solid xs' }, 'Add'))
+  }
+  const boardPage = (project, page) => {
+    const list = inProject(project).filter(t => (page === 'Board' ? !t.page || project === ALL || !listsOf(project).some(name => same(name, t.page)) : same(t.page ?? '', page)))
+    if (!state.stage) state.stage = (STAGES.find(([s]) => list.some(t => t.state === s)) ?? STAGES[0])[0]
+    const chips = el('div', { class: 'chips', role: 'tablist', 'aria-label': 'Stages' }, STAGES.map(([s, n]) => el('button', { class: 'sc-btn xs', 'data-stage': s, role: 'tab', 'aria-pressed': String(state.stage === s), onclick: () => { state.stage = s; draw() } }, icon(LOOK[s][1].slice(3)), n, ` ${list.filter(t => t.state === s).length}`)))
+
+    return [el('div', { class: 'drawhead' }, adder(project, page)), chips, el('div', { class: 'board' }, STAGES.map(s => columnOf(s, list, project)))]
+  }
+
+  // A drawing runs in a sealed frame of its own, dressed in the panel's light or dark, and is loaded again only when it changes.
+  const SHELL = JSON.parse(document.getElementById('shell').textContent)
+  const isDark = () => (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)
+  const dress = () => frame?.contentWindow?.postMessage({ theme: { mode: isDark() ? 'dark' : 'light', vars: isDark() ? SHELL.dark : SHELL.light } }, '*')
+  const frameFor = one => {
+    const mark = `${one.id}@${one.stamp}`
+    if (frame?.dataset.mark === mark) return frame
+    const made = el('iframe', { class: 'frame', sandbox: 'allow-scripts', title: 'Diagram', 'data-mark': mark, onload: dress })
+    made.style.height = '420px'
+    made.srcdoc = SHELL.page.split('%%CODE%%').join(one.code).split('"%%EDITS%%"').join(JSON.stringify(one.edits ?? {}).replace(/</g, '\\u003c'))
+
+    return made
+  }
+  addEventListener('message', event => {
+    if (!frame || event.source !== frame.contentWindow) return
+    const { height, say } = event.data ?? {}
+    if (height) frame.style.height = `${Math.min(20000, Math.max(80, Number(height) || 0))}px`
+    if (typeof say === 'string') navigator.clipboard.writeText(say.slice(0, 2000)).then(() => toast('Copied. Paste it in the chat.'), () => toast(say.slice(0, 200)))
+  })
+  new MutationObserver(dress).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', dress)
+  const talk = text => navigator.clipboard.writeText(text).then(() => toast('Copied. Paste it in the chat and go on from there.'), () => toast(`Say in the chat: ${text}`))
+  const diagramHead = d => {
+    const one = d.versions.find(each => each.id === state.shown) ?? d.versions[0]
+    const when = each => new Date(each.made).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+    const ids = d.versions.map(v => v.id)
+    const linked = allTickets().filter(t => (t.drawings ?? []).some(id => ids.includes(id)))
+
+    return [one, el('div', { class: 'drawhead' },
+      d.versions.length > 1 ? el('select', { id: 'version', 'aria-label': 'Versions', onchange: e => { state.shown = e.target.value; draw() } }, d.versions.map((each, at) => el('option', { value: each.id, selected: each === one }, at ? when(each) : `Newest, ${when(each)}`))) : el('span', { class: 'sc-badge' }, icon('clock'), when(one)),
+      linked.map(t => el('button', { class: 'sc-badge', onclick: () => openPeek(t) }, icon('ticket'), t.title)),
+      el('button', { class: 'sc-btn xs', onclick: () => talk(`About the diagram "${d.page}": `) }, icon('message'), 'Talk about it'),
+      state.sure === one.id
+        ? [el('span', { class: 'sc-badge danger' }, d.versions.length > 1 ? 'Delete this version?' : 'Delete this diagram?'), el('button', { class: 'sc-btn xs', onclick: () => forget(one, d) }, 'Delete'), el('button', { class: 'sc-btn xs', onclick: () => { state.sure = ''; draw() } }, 'Cancel')]
+        : el('button', { class: 'sc-btn xs', onclick: () => { state.sure = one.id; draw() } }, icon('trash'), 'Delete'))]
+  }
+
+  // A diagram is put aside on the computer, where Claude can bring it back; the request waits here until the mod reads it.
+  const forget = (one, d) => {
+    state.sure = ''
+    state.shown = ''
+    const key = [...drawings].find(([, each]) => each === one)?.[0]
+    if (key) drawings.delete(key)
+    write(`requests/${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, { delete: one.id, at: Date.now() }, 'set')
+    toast('Deleted. Ask Claude to bring it back if you need it.')
+    if (d.versions.length > 1) draw()
+    else go(here().project)
+  }
+  const bubble = () => {
+    const open = allTickets().filter(one => one.state !== 'done')
+    if (!open.length) return el('p', { class: 'empty' }, 'Nothing is open.')
+    const size = { design: 50, ready: 44, building: 46, testing: 46, waiting: 40 }
+    const [cx, cy] = [360, 300]
+    const spots = open.map((one, i) => ({ one, r: size[one.state] ?? 42, x: cx + Math.cos(i * 2.4) * (20 + i * 9), y: cy + Math.sin(i * 2.4) * (20 + i * 9) }))
+    for (let turn = 0; turn < 700; turn += 1) {
+      for (const p of spots) {
+        p.x += (cx - p.x) * 0.006
+        p.y += (cy - p.y) * 0.006
+      }
+      for (let i = 0; i < spots.length; i += 1) {
+        for (let j = i + 1; j < spots.length; j += 1) {
+          const [a, b] = [spots[i], spots[j]]
+          const [dx, dy] = [b.x - a.x || 0.1, b.y - a.y || 0.1]
+          const far = Math.hypot(dx, dy)
+          const push = (a.r + b.r + 5 - far) / far / 2
+          if (push <= 0) continue
+          a.x -= dx * push
+          a.y -= dy * push
+          b.x += dx * push
+          b.y += dy * push
+        }
+      }
+    }
+    const reach = Math.max(...spots.map(p => Math.hypot(p.x - cx, p.y - cy) + p.r)) + 12
+    const node = (tag, set, inside) => {
+      const made = document.createElementNS('http://www.w3.org/2000/svg', tag)
+      for (const [name, value] of Object.entries(set)) made.setAttribute(name, value)
+      inside?.append(made)
+
+      return made
+    }
+    const svg = node('svg', { class: 'bub', viewBox: `${cx - 360} ${cy - reach - 2} 720 ${reach * 2 + 4}`, role: 'img', 'aria-label': `${open.length} open tickets` })
+    node('circle', { cx, cy, r: reach, fill: 'none', style: 'stroke:var(--border-strong)', 'stroke-width': 1.5 }, svg)
+    for (const { one, r, x, y } of spots) {
+      const ink = one.you ? '--text-danger' : LOOK[one.state][2]
+      const g = node('g', { tabindex: 0, role: 'button', 'aria-label': one.title }, svg)
+      g.onclick = () => openPeek(one)
+      g.onkeydown = event => { if (event.key === 'Enter') openPeek(one) }
+      node('circle', { cx: x, cy: y, r, style: `fill:color-mix(in srgb,var(${ink}) 14%,var(--surface-2));stroke:var(${ink})`, 'stroke-width': one.you ? 2 : 1.2 }, g)
+      const wide = Math.round(r / 3.5)
+      const lines = ['']
+      for (const word of one.title.split(/\s+/)) {
+        const line = lines.at(-1)
+        if (!line) lines[lines.length - 1] = word
+        else if (`${line} ${word}`.length <= wide) lines[lines.length - 1] = `${line} ${word}`
+        else lines.push(word)
+      }
+      const said = lines.slice(0, 4).map(line => (line.length > wide + 1 ? `${line.slice(0, wide)}…` : line))
+      if (lines.length > 4) said[3] = `${said[3].slice(0, wide - 1)}…`
+      const text = node('text', { 'text-anchor': 'middle', style: `font-size:11px;fill:var(${ink})` }, g)
+      said.forEach((line, at) => { node('tspan', { x, y: y + 4 + (at - (said.length - 1) / 2) * 13 }, text).textContent = line })
+      node('title', {}, g).textContent = one.title
+    }
+
+    return [el('div', { class: 'meta', style: 'margin-bottom:12px' }, STAGES.slice(0, 5).map(([s, n]) => stageBadge(s, n)), youBadge()), svg]
+  }
+
+  const drawMain = () => {
+    const { project, page } = here()
+    const crumb = crumbOf(project, page)
+    const title = page === 'Board' ? (project === ALL ? 'Every project' : project) : page
+    const d = diagramsOf(project).find(one => same(one.page, page))
+    if (d) {
+      const key = `${slug(project)}--${slug(page)}`
+      if (isNew(project, d)) { marks[key] = d.versions[0].made; remember() }
+      const [one, head] = diagramHead(d)
+      const inside = frameFor(one)
+      // A frame already on the page stays where it is: moving it would start it again.
+      if (inside === frame && inside.isConnected) {
+        main.querySelector('.crumb').replaceWith(crumb)
+        main.querySelector('.drawhead').replaceWith(head)
+        return
+      }
+      frame = inside
+      return put(main, crumb, el('h1', {}, title), head, el('div', { class: 'sc-card', style: 'padding:8px' }, inside))
+    }
+    frame = undefined
+    put(main, crumb, el('h1', {}, title), page === 'Bubble' ? bubble() : boardPage(project, page), credit())
+  }
+  const drawRight = () => {
+    const { project } = here()
+    const list = inProject(project)
+    const yours = list.filter(t => t.you && t.state !== 'done')
+    put(right,
+      el('div', { class: 'sect' }, el('div', { class: 'label' }, 'On this page'),
+        STAGES.map(([s, n]) => { const k = list.filter(t => t.state === s).length; return el('div', { class: 'srow' }, stageBadge(s, n), el('span', { class: 'sc-bar', style: `--c:var(${LOOK[s][2]})` }, el('b', { style: `width:${list.length ? Math.round(k / list.length * 100) : 0}%` })), el('span', {}, String(k))) })),
+      el('div', { class: 'sect' }, el('div', { class: 'label' }, youBadge(), ` ${yours.length}`), yours.slice(0, 10).map(t => el('button', { class: 'link', onclick: () => openPeek(t, true) }, t.title, project === ALL && t.group && el('small', {}, t.group)))),
+      project !== ALL && el('div', { class: 'sect' }, el('div', { class: 'label' }, `Diagrams (${diagramsOf(project).length})`), diagramsOf(project).slice(0, 8).map(d => el('button', { class: `link${isNew(project, d) ? ' new' : ''}`, onclick: () => go(project, d.page) }, d.page))))
+  }
+
+  const drawMenu = () => {
+    document.querySelector('.menu')?.remove()
+    fab.setAttribute('aria-expanded', String(state.menu))
+    fab.querySelector('.sc-badge')?.remove()
+    const { project, page } = here()
+    const waiting = youCount(project)
+    if (waiting) fab.append(el('span', { class: 'sc-badge', 'aria-hidden': 'true' }, String(waiting)))
+    if (!state.menu) return
+    const has = name => !state.filter || name.toLowerCase().includes(state.filter.toLowerCase())
+    const box = el('input', { type: 'search', placeholder: 'Find a page', 'aria-label': 'Find a page', value: state.filter })
+    box.oninput = () => {
+      state.filter = box.value
+      drawMenu()
+      const s = document.querySelector('.menu input')
+      s.focus()
+      s.setSelectionRange(s.value.length, s.value.length)
+    }
+    const row = (name, kind, extra = '') => el('button', { class: `proj${extra}`, 'aria-current': String(page === name), onclick: () => go(project, name) }, icon(kind), el('span', {}, name))
+    const diagrams = diagramsOf(project)
+    document.body.append(el('div', { class: 'menu', role: 'dialog', 'aria-label': 'Pages' },
+      el('div', { class: 'scroll' },
+        el('div', { class: 'only-narrow' }, el('div', { class: 'label' }, 'Projects'), projects().map(projectButton), newProject(), el('div', { style: 'height:12px' })),
+        el('div', { class: 'label' }, project === ALL ? 'Pages' : `Pages of ${project}`),
+        diagrams.length > 6 && el('label', { class: 'sc-field' }, icon('search'), box),
+        has('Board') && row('Board', 'layout-kanban'),
+        project === ALL && has('Bubble') && row('Bubble', 'circles'),
+        listsOf(project).filter(has).map(name => row(name, 'list-check')),
+        project !== ALL && namer('list', 'New ticket page', 'Name of the ticket page', name => { if (!listsOf(project).some(one => same(one, name))) savePlan({ lists: [...(plan.lists ?? []), { project, name }] }); go(project, name) }),
+        diagrams.filter(d => has(d.page)).map(d => row(d.page, 'chart-dots-3', isNew(project, d) ? ' new' : ''))),
+      el('div', { class: 'foot' }, el('a', { class: 'ext', href: 'https://scaffolding.one', target: '_blank', rel: 'noopener noreferrer' }, 'scaffolding.one', icon('external-link')))))
+  }
+  fab.onclick = () => { state.menu = !state.menu; drawMenu() }
+  document.addEventListener('click', e => { if (state.menu && !e.target.closest('.menu,#fab')) { state.menu = false; state.naming = ''; drawMenu() } })
+
+  const openPeek = (t, toInput = false) => {
+    state.peek = t.id
+    drawPeek()
+    if (toInput) setTimeout(() => document.querySelector('.input textarea')?.focus(), 30)
+  }
+  const drawPeek = () => {
+    const typed = document.querySelector('.peek textarea')
+    const draft = typed && Number(typed.dataset.id) === state.peek ? typed.value : undefined
+    document.querySelectorAll('.peek,.peekshade').forEach(n => n.remove())
+    const t = allTickets().find(x => x.id === state.peek)
+    if (!t) return
+    const close = () => { state.peek = null; drawPeek() }
+    const reply = el('textarea', { id: `reply-${t.id}`, 'data-id': t.id, placeholder: 'Write your answer, or what you did' })
+    reply.value = draft ?? t.reply ?? ''
+    document.body.append(el('div', { class: 'peekshade', onclick: close }), el('div', { class: 'peek', role: 'dialog', 'aria-label': t.title },
+      el('div', { class: 'peekhead' }, el('span', { class: 'crumb' }, t.group || ALL, t.page && [icon('chevron-right'), t.page]), el('button', { class: 'sc-btn xs x', 'aria-label': 'Close', onclick: close }, icon('x'))),
+      el('h2', {}, t.title),
+      el('div', { class: 'field' }, el('span', {}, 'Stage'), el('div', { class: 'stagepick', role: 'group', 'aria-label': 'Stage' }, STAGES.map(([s, n]) => el('button', { 'aria-pressed': String(t.state === s), onclick: () => change(t, { state: s }) }, stageBadge(s, n))))),
+      el('div', { class: 'field' }, el('span', {}, 'Waiting on you'), el('label', {}, el('input', { type: 'checkbox', checked: !!t.you, onchange: e => change(t, { you: e.target.checked }) }), ' Needs your input')),
+      t.due && el('div', { class: 'field' }, el('span', {}, 'Due'), el('span', {}, t.due)),
+      t.you && t.state !== 'done' && el('div', { class: 'input' }, el('b', {}, icon('user-exclamation'), 'Waiting on you'), reply,
+        el('button', { class: 'sc-btn solid xs', onclick: () => { const text = reply.value.trim(); if (!text) return toast('Write something first.'); change(t, { reply: text }); toast('Saved. Claude reads it at the end of the next turn.') } }, 'Send to Claude', icon('arrow-up-right')),
+        t.reply && el('div', { class: 'replied' }, 'Sent. Claude will see it.')),
+      t.note && el('div', { class: 'note' }, t.note),
+      t.points?.length > 0 && el('div', {}, el('div', { class: 'label', style: 'margin:12px 0 4px' }, `Steps, ${steps(t)}`),
+        t.points.map((p, i) => el('button', { class: `step${p.done ? ' on' : ''}`, role: 'checkbox', 'aria-checked': String(!!p.done), onclick: () => change(t, { points: t.points.map((each, at) => (at === i ? { ...each, done: !each.done } : each)) }) }, icon(p.done ? 'square-check' : 'square'), el('span', {}, p.text)))),
+      (t.drawings ?? []).length > 0 && el('div', {}, el('div', { class: 'label', style: 'margin:12px 0 4px' }, 'Diagrams'),
+        t.drawings.map(id => drawings.get(id.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 120))).filter(Boolean).map(d => el('button', { class: 'link', onclick: () => { close(); go(d.project, d.page) } }, d.page)))))
+  }
+  addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return
+    if (state.peek) { state.peek = null; drawPeek() } else if (state.menu) { state.menu = false; drawMenu() }
+  })
+
+  const draw = () => {
+    drawLeft()
+    drawMain()
+    drawRight()
+    drawMenu()
+    if (state.peek) drawPeek()
+  }
+  addEventListener('hashchange', () => {
+    state.shown = ''
+    state.adding = false
+    state.naming = ''
+    state.sure = ''
+    state.stage = ''
+    draw()
+    main.scrollTo(0, 0)
+  })
+
+  // Nothing is redrawn under somebody's typing: it waits until the box is left.
+  let waiting = false
+  const refresh = () => {
+    if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) && document.activeElement.value) return void (waiting = true)
+    waiting = false
+    draw()
+  }
+  addEventListener('focusout', () => setTimeout(() => { if (waiting) refresh() }))
+
+  const said = text => put(main, el('p', { class: 'empty' }, text))
+  const begin = async () => {
+    const slow = setTimeout(() => { if (!tickets.size) said('Still opening your planner…') }, 4000)
+    db = await window.claude?.use?.('db')
+    if (!db) {
+      clearTimeout(slow)
+
+      return said('Open this page while signed in to Claude to see your planner.')
+    }
+    let parts = 0
+    let soon = 0
+    const heard = () => {
+      parts += 1
+      clearTimeout(soon)
+      if (parts < 3) return
+      clearTimeout(slow)
+      soon = setTimeout(() => {
+        // The first time here nothing is marked as new: only what comes after today's visit is.
+        if (!marks.since) { marks.since = Date.now(); remember() }
+        refresh()
+      }, 60)
+    }
+    const trouble = () => said('The planner could not be read. Close it and open it again.')
+    const fill = (map, snap) => {
+      map.clear()
+      for (const one of snap.docs) map.set(one.id, one.data())
+      heard()
+    }
+    db.collection('tickets').onSnapshot(snap => fill(tickets, snap), trouble)
+    db.collection('drawings').onSnapshot(snap => fill(drawings, snap), trouble)
+    db.doc('planner/plan').onSnapshot(snap => {
+      if (snap.exists) plan = { projects: [], lists: [], ...snap.data() }
+      heard()
+    }, trouble)
+  }
+  begin()
+}

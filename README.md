@@ -1,1 +1,43 @@
-# ai-blueprint
+# AI Blueprint
+
+A planner that sits beside your chat with Claude. What you and Claude talk about is kept as a board of tickets and a page for every diagram, so you, and the next chat, can see where a project stands without reading back through the text.
+
+Press **AI Blueprint** above the message box (or type `/scaffolding`). It opens in the Claude desktop app's Artifacts panel, as a private page only you can see.
+
+- **Projects** run down the left. Each has a board of six stages: Design, Ready, Building, Testing, Waiting and Done. Drag a card to move it.
+- **Waiting on you**: a card that needs your input carries a red badge. Write your answer in it and press Send to Claude; Claude reads it at the end of the next turn.
+- **Every diagram Claude draws is a page**, listed in the round button at the bottom left. Drawn again, it replaces the page and the earlier version stays behind it.
+- **What's on the page** runs down the right: how many cards sit in each stage, what waits on you, the newest diagrams.
+- **New project**, **New ticket page** and **Delete** a diagram are in the panel itself. A deleted diagram is only put aside, and Claude can bring it back.
+
+There is no second Claude at work: the mod saves the pages as they are drawn and copies changes to the panel, so it adds nothing to your usage. If you also keep tickets in Notion, Jira, Asana or Linear, Claude updates those as well when they are connected.
+
+Ask to change a diagram by voice or text: "change Payment to Billing in the order flow", "delete the last drawing".
+
+## Install
+
+At the prompt of a terminal session:
+
+```
+/plugin install ai-blueprint --marketplace eyeofayo/ai-blueprint
+```
+
+From a shell:
+
+```
+claude plugin install ai-blueprint --marketplace eyeofayo/ai-blueprint
+```
+
+In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `eyeofayo/ai-blueprint`, then Add plugin.
+
+## Where things are kept
+
+On your computer, in `~/.claude/scaffolding-drawings/<project>`: each diagram as an HTML file, the tickets in `board.json`. A copy is kept in the Artifacts panel page's own storage, on your Claude account and private to you, so the panel can show it. Where there is no Artifacts panel, the same page opens from a small server on your computer only, at an address with a secret that is new each time. A diagram runs in a sealed frame and cannot change anything itself.
+
+It needs Node.js 18 or newer. Asking Claude to change the words of a diagram also needs Chrome, Edge or Chromium.
+
+## Made with Scaffolding
+
+AI Blueprint is drawn with [Scaffolding Components](https://github.com/eyeofayo/scaffolding-components), the skill that has Claude explain with cards, flows, charts and boards instead of walls of text, and it follows the look of [Scaffolding](https://scaffolding.one), the app template by Eccco. Use the two together: the skill draws in the chat, AI Blueprint keeps what it drew.
+
+CC BY-NC 4.0 with the additional permission in LICENSE.

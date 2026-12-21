@@ -1,0 +1,5 @@
+{
+  "name": "ai-blueprint",
+  "owner": { "name": "eyeofayo" },
+  "plugins": [{ "name": "ai-blueprint", "source": "./", "description": "A planner beside your chat: projects, a board of tickets and every diagram as a page, kept as you talk" }]
+}
