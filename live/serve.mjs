@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { changeBoard, readBoard } from '../hooks/board.mjs'
 import { ALL, changePlan, contents, readPlan } from '../hooks/plan.mjs'
 import { freshened, nameOf, shownOf, withEdits } from '../hooks/page.mjs'
+import { HOSTS } from '../hooks/themes.mjs'
 import { artifactPage, docId, drawingDoc, hashOf, places } from '../hooks/artifact.mjs'
 
 const [folder, project = 'project', chat = ''] = process.argv.slice(2)
@@ -26,7 +27,8 @@ const carry = (id, from, to, as = id) => {
 const here = import.meta.dirname ?? fileURLToPath(new URL('.', import.meta.url))
 // Where Claude's Artifacts panel is not, Blueprint is the same page, served here. Its storage is a stand-in that reads
 // these files and writes back to them.
-const LOCAL = `<script>{let sig='';let data;const subs={tickets:[],drawings:[],plan:[]};
+const HOST = HOSTS.includes(process.env.BLUEPRINT_HOST) ? process.env.BLUEPRINT_HOST : 'claude'
+const LOCAL = `<script>{const h=new URLSearchParams(location.search).get('host')||'${HOST}';if(${JSON.stringify(HOSTS)}.includes(h))document.documentElement.dataset.host=h;let sig='';let data;const subs={tickets:[],drawings:[],plan:[]};
 const fire=()=>{if(!data)return;subs.tickets.forEach(f=>f({docs:data.tickets.map(t=>({id:String(t.id),data:()=>t}))}));subs.drawings.forEach(f=>f({docs:data.drawings.map(d=>({id:d.key,data:()=>d}))}));subs.plan.forEach(f=>f({exists:true,data:()=>data.plan}))};
 const poll=async()=>{try{const j=await(await fetch('docs?since='+sig)).json();if(!j.same){sig=j.sig;data=j;fire()}}catch{}setTimeout(poll,1500)};poll();
 const send=(path,how,fields)=>fetch('doc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({path,how,fields})}).then(r=>{if(!r.ok)throw new Error('refused');sig=''});

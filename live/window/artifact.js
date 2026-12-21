@@ -203,7 +203,9 @@
   // A drawing runs in a sealed frame of its own, dressed in the panel's light or dark, and is loaded again only when it changes.
   const SHELL = JSON.parse(document.getElementById('shell').textContent)
   const isDark = () => (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)
-  const dress = () => frame?.contentWindow?.postMessage({ theme: { mode: isDark() ? 'dark' : 'light', vars: isDark() ? SHELL.dark : SHELL.light } }, '*')
+  const roles = SHELL.light.split(';').filter(Boolean).map(one => one.split(':')[0])
+  const worn = () => { const style = getComputedStyle(document.documentElement); return `${roles.map(name => `${name}:${style.getPropertyValue(name).trim()}`).join(';')};` }
+  const dress = () => frame?.contentWindow?.postMessage({ theme: { mode: isDark() ? 'dark' : 'light', vars: worn() } }, '*')
   const frameFor = one => {
     const mark = `${one.id}@${one.stamp}`
     if (frame?.dataset.mark === mark) return frame
@@ -219,7 +221,7 @@
     if (height) frame.style.height = `${Math.min(20000, Math.max(80, Number(height) || 0))}px`
     if (typeof say === 'string') navigator.clipboard.writeText(say.slice(0, 2000)).then(() => toast('Copied. Paste it in the chat.'), () => toast(say.slice(0, 200)))
   })
-  new MutationObserver(dress).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  new MutationObserver(dress).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-host'] })
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', dress)
   const talk = text => navigator.clipboard.writeText(text).then(() => toast('Copied. Paste it in the chat and go on from there.'), () => toast(`Say in the chat: ${text}`))
   const diagramHead = d => {

@@ -2,13 +2,14 @@
 // drawing (its code and the changes made to it), and one for the projects and ticket pages.
 import { DARK, LIGHT, drawingPage, readEdits } from './page.mjs'
 import { contents } from './plan.mjs'
+import { themeCss } from './themes.mjs'
 
 const inScript = value => JSON.stringify(value).replace(/</g, '\\u003c')
 const vars = text => Object.fromEntries(text.split(';').filter(Boolean).map(one => [one.slice(2, one.indexOf(':')), one.slice(one.indexOf(':') + 1)]))
 
 /** The whole page: the planner's styles and script, and the empty page a drawing is put into. */
 export const artifactPage = (css, js) => `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-host="claude">
 <head>
 <meta charset="utf-8">
 <title>AI Blueprint</title>
@@ -16,7 +17,7 @@ export const artifactPage = (css, js) => `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css">
 <style>
-${css}</style>
+${css}${themeCss()}</style>
 </head>
 <body>
 <div class="app">
