@@ -153,8 +153,10 @@ export const oppositeColors = (colors, dark) => {
 // ---------------------------------------------------------------------------
 
 /** The part of the contract that differs between a theme's two variants */
-export const colorVars = (given, dark) => {
+export const colorVars = (given, darkVariant) => {
     const c = apartColors(given);
+    // Blueprint's light variant is a blue sheet with white lines, so its ground decides, not which variant it is.
+    const dark = isHex(c.background) ? luminance(c.background) < 0.2 : darkVariant;
     const tertiary = c.tertiary || c.primaryAccent || c.primary;
     const neutral = c.neutral || mix(c.text, 60, c.background);
     const border = c.border || mix(c.text, 20, c.background);

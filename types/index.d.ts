@@ -16,7 +16,7 @@ export type Board = { next: number; tickets: Ticket[]; reviews: Record<string, {
 
 declare module 'claude-code' {
   interface PluginState {
-    'ai-blueprint': {
+    'scaffolding-blueprint': {
       about: Shaped<{ drawings: number; tickets: number; yours: number; weight: number }>
       freeing: Shaped<boolean>
     }

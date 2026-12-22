@@ -1,41 +1,25 @@
-// The planner's themes, one for each place it can sit, written as Scaffolding theme token documents (see its
-// theme.gallery.js): a palette of twelve colours, one variant written and the other beside it. Each is compiled with
-// Scaffolding's own colorVars, so its text, label and edge colours are worked out the same way, and the page reads the
-// same variable names Scaffolding's components do; artifact.css maps them to the planner's roles in one place.
+// The planner's one theme, Blueprint, written as Scaffolding's own token document is (see its theme.gallery.js): a palette
+// of twelve colours for the blue sheet and one for the night sheet. Scaffolding's colorVars works out the text, label and
+// edge colours, so the planner reads the same variable names Scaffolding's components do.
 import { colorVars } from './theme.compiler.mjs'
 
 const palette = colors => Object.fromEntries(['background', 'surface', 'surfaceAccent', 'border', 'text', 'textContrast', 'primary', 'secondary', 'tertiary', 'success', 'warning', 'error'].map((key, i) => [key, colors[i]]))
-const theme = (slug, source, darkMode, colors, other) => ({ slug, source, tokens: { darkMode, colors: palette(colors), other: palette(other) } })
 
-const LIGHT_STATES = ['#0a7a20', '#8a5d00', '#c22a2b']
-const DARK_STATES = ['#3cbf55', '#f2a600', '#ec4647']
+export const BLUEPRINT = {
+  light: palette(['#14539C', '#10478A', '#0C3B75', '#82B4E3', '#F2F8FF', '#0F4380', '#FFFFFF', '#FFD97A', '#B5E4FF', '#A9F0C0', '#FFD97A', '#FFC6BD']),
+  dark: palette(['#061D3D', '#0A2850', '#0F3464', '#3F74AB', '#E3EFFD', '#061D3D', '#FFFFFF', '#FFD166', '#9BDBFF', '#9BE8B4', '#FFD166', '#FFB3A7']),
+}
 
-export const THEMES = [
-  theme('claude', 'the planner\'s own look, beside Claude\'s Artifacts panel', false,
-    ['#f4f4f2', '#ffffff', '#ffffff', '#dcdcda', '#1a1a1a', '#ffffff', '#1f6ed4', '#534ab7', '#0f6e56', ...LIGHT_STATES],
-    ['#0b0b0b', '#191919', '#1f1f1f', '#2b2b2b', '#efefef', '#ffffff', '#338ced', '#7f77dd', '#1d9e75', ...DARK_STATES]),
-  theme('chatgpt', 'ChatGPT web app neutrals (#f9f9f9, #212121, #171717, #ececec) and its blue link', false,
-    ['#f9f9f9', '#ffffff', '#ffffff', '#e3e3e3', '#0d0d0d', '#ffffff', '#0169cc', '#5d5d5d', '#10a37f', ...LIGHT_STATES],
-    ['#171717', '#212121', '#2f2f2f', '#3a3a3a', '#ececec', '#ffffff', '#0169cc', '#b4b4b4', '#19c37d', ...DARK_STATES]),
-  theme('gemini', 'Google Material 3 as used on gemini.google.com: surface #f0f4f9 and #1e1f20, primary #0b57d0 and #a8c7fa', false,
-    ['#f0f4f9', '#ffffff', '#ffffff', '#dde3ea', '#1f1f1f', '#ffffff', '#0b57d0', '#6b4fa0', '#146c2e', ...LIGHT_STATES],
-    ['#1e1f20', '#131314', '#1e1f20', '#37393b', '#e3e3e3', '#ffffff', '#4c8df6', '#c58af9', '#6dd58c', ...DARK_STATES]),
-  theme('vscode', 'VS Code Light Modern and Dark Modern, the built-in themes Copilot Chat sits in', false,
-    ['#f8f8f8', '#ffffff', '#ffffff', '#e5e5e5', '#3b3b3b', '#ffffff', '#005fb8', '#6f42c1', '#1a7f64', ...LIGHT_STATES],
-    ['#181818', '#1f1f1f', '#252526', '#2b2b2b', '#cccccc', '#ffffff', '#0078d4', '#b180d7', '#4ec9b0', ...DARK_STATES]),
-  theme('cursor', 'cursor.com: cream #f2f1ed, ink #26251e, orange #f54e00 deepened to read', false,
-    ['#f2f1ed', '#f7f7f4', '#ffffff', '#dddbd2', '#26251e', '#ffffff', '#cc3d00', '#5a5953', '#187a5a', ...LIGHT_STATES],
-    ['#14120b', '#1b1913', '#26251e', '#37352c', '#edecec', '#ffffff', '#cc3d00', '#a8a69c', '#4cc38a', ...DARK_STATES]),
-  theme('v0', 'Vercel Geist: grays #fafafa and #171717, dark #000 and #0a0a0a, blue #0070f3 deepened to read', false,
-    ['#fafafa', '#ffffff', '#ffffff', '#eaeaea', '#171717', '#ffffff', '#0068d6', '#7928ca', '#0a7a4f', ...LIGHT_STATES],
-    ['#000000', '#0a0a0a', '#111111', '#2e2e2e', '#ededed', '#ffffff', '#0068d6', '#bf7af0', '#3ecf8e', ...DARK_STATES])
-]
+const FONTS = ['chakra-petch@5.3.1/latin-400', 'chakra-petch@5.3.1/latin-500', 'chakra-petch@5.3.1/latin-600', 'share-tech-mono@5.3.1/latin-400']
+export const fontLinks = FONTS.map(one => `<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/${one}.css">`).join('\n')
 
-export const HOSTS = THEMES.map(one => one.slug)
+// What a chat drawing and the planner call each colour, read from the theme's variables. Both sheets are dark ground.
+const ROLES =
+  '--surface-0:var(--background-color);--surface-1:var(--surface-color);--surface-2:var(--surface-accent-color);--bg-neutral:color-mix(in srgb,var(--text-color) 9%,transparent);--text-primary:var(--text-color);--text-secondary:color-mix(in srgb,var(--text-color) 50%,var(--text-muted));--border:var(--border-color);--border-strong:color-mix(in srgb,var(--text-color) 45%,transparent);--border-stronger:var(--control-border-color);--fill-accent:var(--primary-color);--on-accent:var(--primary-contrast-color);--bg-accent:color-mix(in srgb,var(--primary-color) 14%,transparent);--text-accent:var(--primary-text-color);--bg-success:color-mix(in srgb,var(--success-color) 16%,transparent);--text-success:var(--success-text-color);--bg-warning:color-mix(in srgb,var(--warning-color) 18%,transparent);--text-warning:var(--warning-text-color);--bg-danger:color-mix(in srgb,var(--error-color) 16%,transparent);--text-danger:var(--error-text-color);--bg-design:color-mix(in srgb,var(--secondary-color) 16%,transparent);--text-design:var(--secondary-text-color);--bg-testing:color-mix(in srgb,var(--tertiary-color) 16%,transparent);--text-testing:var(--tertiary-text-color);--bg-purple:var(--bg-testing);--text-purple:var(--text-testing);--shade:var(--shadow-color);--radius:0px;--font-sans:"Chakra Petch",system-ui,-apple-system,"Segoe UI",sans-serif;--font-mono:"Share Tech Mono",ui-monospace,Consolas,monospace;--font-voice:var(--font-sans);--sheet:linear-gradient(color-mix(in srgb,var(--text-color) 9%,transparent) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(90deg,color-mix(in srgb,var(--text-color) 9%,transparent) 1px,transparent 1px) 0 0/24px 24px;color-scheme:dark'
 
-/** Every theme as CSS: light under data-host, dark for a dark system or data-theme="dark", unless light is asked for. */
-export const themeCss = () => THEMES.map(({ slug, source, tokens }) => {
-  const [light, dark] = [colorVars(tokens.colors, false), colorVars(tokens.other, true)]
-  const at = `:root[data-host=${slug}]`
-  return `/* ${slug}: ${source} */\n${at}{${light}}\n@media(prefers-color-scheme:dark){${at}:not([data-theme=light]){${dark}}}\n${at}[data-theme=dark]{${dark}}\n`
-}).join('')
+/** The blue sheet, and the night one for a dark system or data-theme="dark", unless light is asked for. */
+export const themeCss = () => {
+  const [light, dark] = [colorVars(BLUEPRINT.light, false), colorVars(BLUEPRINT.dark, true)]
+
+  return `:root{${light}${ROLES}}\n@media(prefers-color-scheme:dark){:root:not([data-theme=light]){${dark}}}\n:root[data-theme=dark]{${dark}}\n`
+}

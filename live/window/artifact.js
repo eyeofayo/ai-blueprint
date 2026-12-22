@@ -25,7 +25,7 @@
   const drawings = new Map()
   let plan = { projects: [], lists: [] }
   let db
-  const state = { stage: '', peek: null, menu: false, filter: '', doneAll: false, adding: false, shown: '', naming: '', sure: '' }
+  const state = { stage: '', peek: null, menu: false, filter: '', doneAll: false, adding: false, shown: '', naming: '', sure: '', flat: false }
   let frame
   const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()
   const slug = text => String(text).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page'
@@ -115,7 +115,19 @@
     icon(p === ALL ? 'stack-2' : 'folder'), el('span', {}, p),
     youCount(p) ? el('span', { class: 'sc-badge danger num end', title: `${youCount(p)} waiting on you` }, String(youCount(p))) : el('span', { class: 'sc-badge num end' }, String(inProject(p).length)))
   const newProject = () => namer('project', 'New project', 'Name of the project', name => { if (!projects().some(one => same(one, name))) savePlan({ projects: [...(plan.projects ?? []), name] }); go(name) })
-  const drawLeft = () => put(left, el('div', { class: 'label' }, 'Projects'), projects().map(projectButton), newProject())
+  // The sheet follows the computer until one is picked here; the pick is kept in this browser.
+  const root = document.documentElement
+  let sheet = (() => { try { return localStorage.getItem('sheet') } catch { return null } })()
+  const isDark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)
+  const lay = () => { if (sheet && root.dataset.theme !== sheet) root.dataset.theme = sheet }
+  const pick = name => {
+    sheet = name
+    try { localStorage.setItem('sheet', name) } catch { /* it holds until the page is closed */ }
+    lay()
+  }
+  lay()
+  const sheets = () => el('div', { class: 'pair sheets', role: 'group', 'aria-label': 'Theme' }, [['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']].map(([id, name, mark]) => el('button', { class: 'sc-btn xs', 'data-sheet': id, 'aria-pressed': String(isDark() === (id === 'dark')), onclick: () => pick(id) }, icon(mark), name)))
+  const drawLeft = () => put(left, el('div', { class: 'label' }, 'Projects'), projects().map(projectButton), newProject(), sheets())
 
   // A card is dragged to another stage, or pressed to open it beside the board.
   const dragAble = (card, t) => {
@@ -182,7 +194,7 @@
       stage === 'done' && mine.length > 4 && el('button', { class: 'more', onclick: () => { state.doneAll = !state.doneAll; draw() } }, state.doneAll ? 'Show fewer' : `Show all ${mine.length}`))
   }
   const credit = () => el('div', { class: 'credit' }, 'Scaffolding Components · ', el('a', { href: 'https://scaffolding.one', target: '_blank', rel: 'noopener noreferrer' }, 'scaffolding.one'))
-  const crumbOf = (project, page) => el('div', { class: 'crumb' }, el('button', { onclick: () => go(ALL) }, 'AI Blueprint'), project !== ALL && [icon('chevron-right'), el('button', { onclick: () => go(project) }, project)], icon('chevron-right'), el('span', {}, page))
+  const crumbOf = (project, page) => el('div', { class: 'crumb' }, el('button', { onclick: () => go(ALL) }, 'Scaffolding Blueprint'), project !== ALL && [icon('chevron-right'), el('button', { onclick: () => go(project) }, project)], icon('chevron-right'), el('span', {}, page))
 
   const adder = (project, page) => {
     if (!state.adding) return el('button', { class: 'sc-btn xs', onclick: () => { state.adding = true; draw() } }, icon('plus'), 'New ticket')
@@ -200,28 +212,42 @@
     return [el('div', { class: 'drawhead' }, adder(project, page)), chips, el('div', { class: 'board' }, STAGES.map(s => columnOf(s, list, project)))]
   }
 
-  // A drawing runs in a sealed frame of its own, dressed in the panel's light or dark, and is loaded again only when it changes.
+  // A drawing runs in a sealed frame of its own, on the same sheet as the panel, day or night, and is loaded again only when it changes.
   const SHELL = JSON.parse(document.getElementById('shell').textContent)
-  const isDark = () => (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)
-  const roles = SHELL.light.split(';').filter(Boolean).map(one => one.split(':')[0])
-  const worn = () => { const style = getComputedStyle(document.documentElement); return `${roles.map(name => `${name}:${style.getPropertyValue(name).trim()}`).join(';')};` }
-  const dress = () => frame?.contentWindow?.postMessage({ theme: { mode: isDark() ? 'dark' : 'light', vars: worn() } }, '*')
+  const dress = () => {
+    lay()
+    document.querySelectorAll('[data-sheet]').forEach(n => n.setAttribute('aria-pressed', String(isDark() === (n.dataset.sheet === 'dark'))))
+    frame?.contentWindow?.postMessage({ theme: isDark() ? 'dark' : 'light' }, '*')
+  }
+  // A diagram that carries its data opens in solid lines; Flat shows it as it was drawn in the chat.
+  const view = solid => {
+    state.flat = !solid
+    if (solid && frame) frame.style.height = `${Math.max(400, innerHeight - 150)}px`
+    frame?.contentWindow?.postMessage({ solid, high: innerHeight - 236 }, '*')
+  }
   const frameFor = one => {
     const mark = `${one.id}@${one.stamp}`
     if (frame?.dataset.mark === mark) return frame
     const made = el('iframe', { class: 'frame', sandbox: 'allow-scripts', title: 'Diagram', 'data-mark': mark, onload: dress })
     made.style.height = '420px'
-    made.srcdoc = SHELL.page.split('%%CODE%%').join(one.code).split('"%%EDITS%%"').join(JSON.stringify(one.edits ?? {}).replace(/</g, '\\u003c'))
+    const solid = /class=["']?sc-solid/.test(one.code)
+    made.srcdoc = (solid ? SHELL.page.replace('</body>', () => `<script>${SHELL.solid}<\/script></body>`) : SHELL.page).split('%%CODE%%').join(one.code).split('"%%EDITS%%"').join(JSON.stringify(one.edits ?? {}).replace(/</g, '\\u003c'))
 
     return made
   }
   addEventListener('message', event => {
     if (!frame || event.source !== frame.contentWindow) return
-    const { height, say } = event.data ?? {}
+    const { height, say, solid, why } = event.data ?? {}
+    if (solid) {
+      frame.dataset.solid = solid
+      if (solid === 'ready') view(!state.flat)
+      if (solid === 'no') toast(`Shown flat: ${String(why).slice(0, 120)}`)
+      drawMain()
+    }
     if (height) frame.style.height = `${Math.min(20000, Math.max(80, Number(height) || 0))}px`
     if (typeof say === 'string') navigator.clipboard.writeText(say.slice(0, 2000)).then(() => toast('Copied. Paste it in the chat.'), () => toast(say.slice(0, 200)))
   })
-  new MutationObserver(dress).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-host'] })
+  new MutationObserver(dress).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', dress)
   const talk = text => navigator.clipboard.writeText(text).then(() => toast('Copied. Paste it in the chat and go on from there.'), () => toast(`Say in the chat: ${text}`))
   const diagramHead = d => {
@@ -233,6 +259,7 @@
     return [one, el('div', { class: 'drawhead' },
       d.versions.length > 1 ? el('select', { id: 'version', 'aria-label': 'Versions', onchange: e => { state.shown = e.target.value; draw() } }, d.versions.map((each, at) => el('option', { value: each.id, selected: each === one }, at ? when(each) : `Newest, ${when(each)}`))) : el('span', { class: 'sc-badge' }, icon('clock'), when(one)),
       linked.map(t => el('button', { class: 'sc-badge', onclick: () => openPeek(t) }, icon('ticket'), t.title)),
+      ['on', 'off'].includes(frame?.dataset.solid) && frame.dataset.mark === `${one.id}@${one.stamp}` && el('span', { class: 'pair', role: 'group', 'aria-label': 'View' }, [['Solid', 'on'], ['Flat', 'off']].map(([name, at]) => el('button', { class: 'sc-btn xs', 'aria-pressed': String(frame.dataset.solid === at), onclick: () => view(at === 'on') }, name))),
       el('button', { class: 'sc-btn xs', onclick: () => talk(`About the diagram "${d.page}": `) }, icon('message'), 'Talk about it'),
       state.sure === one.id
         ? [el('span', { class: 'sc-badge danger' }, d.versions.length > 1 ? 'Delete this version?' : 'Delete this diagram?'), el('button', { class: 'sc-btn xs', onclick: () => forget(one, d) }, 'Delete'), el('button', { class: 'sc-btn xs', onclick: () => { state.sure = ''; draw() } }, 'Cancel')]
@@ -326,7 +353,7 @@
         return
       }
       frame = inside
-      return put(main, crumb, el('h1', {}, title), head, el('div', { class: 'sc-card', style: 'padding:8px' }, inside))
+      return put(main, crumb, el('h1', {}, title), head, inside)
     }
     frame = undefined
     put(main, crumb, el('h1', {}, title), page === 'Bubble' ? bubble() : boardPage(project, page), credit())
@@ -363,7 +390,7 @@
     const diagrams = diagramsOf(project)
     document.body.append(el('div', { class: 'menu', role: 'dialog', 'aria-label': 'Pages' },
       el('div', { class: 'scroll' },
-        el('div', { class: 'only-narrow' }, el('div', { class: 'label' }, 'Projects'), projects().map(projectButton), newProject(), el('div', { style: 'height:12px' })),
+        el('div', { class: 'only-narrow' }, el('div', { class: 'label' }, 'Projects'), projects().map(projectButton), newProject(), sheets()),
         el('div', { class: 'label' }, project === ALL ? 'Pages' : `Pages of ${project}`),
         diagrams.length > 6 && el('label', { class: 'sc-field' }, icon('search'), box),
         has('Board') && row('Board', 'layout-kanban'),
@@ -371,7 +398,7 @@
         listsOf(project).filter(has).map(name => row(name, 'list-check')),
         project !== ALL && namer('list', 'New ticket page', 'Name of the ticket page', name => { if (!listsOf(project).some(one => same(one, name))) savePlan({ lists: [...(plan.lists ?? []), { project, name }] }); go(project, name) }),
         diagrams.filter(d => has(d.page)).map(d => row(d.page, 'chart-dots-3', isNew(project, d) ? ' new' : ''))),
-      el('div', { class: 'foot' }, el('a', { class: 'ext', href: 'https://scaffolding.one', target: '_blank', rel: 'noopener noreferrer' }, 'scaffolding.one', icon('external-link')))))
+      el('div', { class: 'foot' }, el('a', { class: 'ext', href: 'https://scaffolding.one', target: '_blank', rel: 'noopener noreferrer' }, 'More themes on scaffolding.one', icon('external-link')))))
   }
   fab.onclick = () => { state.menu = !state.menu; drawMenu() }
   document.addEventListener('click', e => { if (state.menu && !e.target.closest('.menu,#fab')) { state.menu = false; state.naming = ''; drawMenu() } })

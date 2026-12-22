@@ -1,12 +1,12 @@
 {
-  "name": "ai-blueprint",
-  "version": "0.8.0",
-  "description": "AI Blueprint, beside your chat: projects, plans, tickets and every diagram as a page of its own, kept as you talk",
+  "name": "scaffolding-blueprint",
+  "version": "0.9.0",
+  "description": "Scaffolding Blueprint, beside your chat: projects, plans, tickets and every diagram as a page of its own, kept as you talk",
   "types": "./types/index.d.ts",
   "author": {
     "name": "eyeofayo",
     "url": "https://scaffolding.one"
   },
   "license": "CC-BY-NC-4.0",
-  "repository": "https://github.com/eyeofayo/ai-blueprint"
+  "repository": "https://github.com/eyeofayo/scaffolding-blueprint"
 }

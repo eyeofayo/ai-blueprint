@@ -1,29 +1,28 @@
 // The page each drawing is kept as. A drawing's own code runs only inside a sealed frame, with no network but the three
 // libraries a chat drawing may load from.
 import { HAND, ramps } from './hand.mjs'
+import { fontLinks, themeCss } from './themes.mjs'
 
-export const LIGHT =
-  '--surface-0:#f4f4f2;--surface-1:#fff;--surface-2:#fff;--bg-neutral:rgba(11,11,11,.05);--text-primary:#1a1a1a;--text-secondary:#666;--text-muted:#878787;--border:rgba(11,11,11,.1);--border-strong:rgba(11,11,11,.2);--border-stronger:rgba(11,11,11,.4);--fill-accent:#2477e0;--on-accent:#fff;--bg-accent:#e6f0fb;--text-accent:#1a5fb4;--bg-success:#e3f5e6;--text-success:#0a7a20;--bg-warning:#fcefc7;--text-warning:#8a5d00;--bg-danger:#fbe6e6;--text-danger:#c22a2b;--bg-purple:#eeedfe;--text-purple:#4b41a8;'
-export const DARK =
-  '--surface-0:#0b0b0b;--surface-1:#191919;--surface-2:#1f1f1f;--bg-neutral:rgba(255,255,255,.07);--text-primary:#efefef;--text-secondary:#a0a0a0;--text-muted:#878787;--border:rgba(255,255,255,.1);--border-strong:rgba(255,255,255,.2);--border-stronger:rgba(255,255,255,.4);--fill-accent:#338ced;--on-accent:#fff;--bg-accent:#17304a;--text-accent:#7bb5f5;--bg-success:#14351a;--text-success:#5fd06f;--bg-warning:#3d300d;--text-warning:#f2c14e;--bg-danger:#421c1c;--text-danger:#f08080;--bg-purple:#2b2754;--text-purple:#b9b3f5;'
-const THEME = `:root{${LIGHT}--radius:8px;--font-sans:system-ui,sans-serif;--font-mono:ui-monospace,Consolas,monospace;--font-voice:Georgia,serif;color-scheme:light dark}@media(prefers-color-scheme:dark){:root{${DARK}}}`
 const ICONS = 'https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css'
 const LIBRARIES = 'https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com'
 const CONTROLS =
   'button{font:13px var(--font-sans);color:var(--text-primary);background:transparent;border:.5px solid var(--border-strong);border-radius:var(--radius);padding:6px 12px;cursor:pointer}input,select,textarea{font:13px var(--font-sans)}input[type=text],input[type=search],input[type=number],select{color:var(--text-primary);background:transparent;border:.5px solid var(--border-strong);border-radius:var(--radius);height:32px;padding:0 10px;box-sizing:border-box}'
-const EDITOR = `.sc-note{position:absolute;z-index:3;max-width:320px;padding:6px 10px;border-radius:10px;background:var(--bg-warning);color:var(--text-warning);font:500 14px/1.35 var(--font-sans)}
+// A blueprint has square corners: the ones a chat drawing rounds are drawn square here.
+const SQUARE = `#sc-d :is(button,input,select,textarea,.sc-btn,.sc-card,.sc-badge,.sc-bar,.sc-bar b,.sc-field input,${[6, 8, 10, 12, 14, 16, 20].map(px => `[style*="border-radius:${px}px"],[style*="border-radius: ${px}px"]`).join()},[style*="border-radius:var("]){border-radius:0!important}#sc-d svg rect{rx:0;ry:0}`
+const EDITOR = `.sc-note{position:absolute;z-index:3;max-width:320px;padding:6px 10px;border-radius:0;background:var(--bg-warning);color:var(--text-warning);font:500 14px/1.35 var(--font-sans)}
 .sc-editing #sc-d *{cursor:move}.sc-editing .sc-note{cursor:move}.sc-editing #sc-d{user-select:none}
-.sc-sel{position:absolute;z-index:4;box-sizing:border-box;border:2px solid var(--fill-accent);border-radius:8px;pointer-events:none}
+.sc-sel{position:absolute;z-index:4;box-sizing:border-box;border:2px solid var(--fill-accent);border-radius:0;pointer-events:none}
 .sc-bar2{position:absolute;left:0;top:-36px;display:flex;pointer-events:auto;white-space:nowrap}
-.sc-bar2 button{height:30px;margin:0 0 0 -1px;padding:0 10px;border:1px solid var(--fill-accent);border-radius:0;background:var(--surface-1);color:var(--text-accent);font:500 13px/1 var(--font-sans)}.sc-bar2 button:first-child{border-radius:10px 0 0 10px}.sc-bar2 button:last-child{border-radius:0 10px 10px 0}.sc-bar2 button:hover{background:var(--bg-accent)}
-.sc-type{position:absolute;z-index:5;box-sizing:border-box;margin:0;padding:4px 6px;border:2px solid var(--fill-accent);border-radius:8px;background:var(--surface-1);color:var(--text-primary);resize:none;overflow:hidden;outline:none}`
+.sc-bar2 button{height:30px;margin:0 0 0 -1px;padding:0 10px;border:1px solid var(--fill-accent);border-radius:0;background:var(--surface-1);color:var(--text-accent);font:500 13px/1 var(--font-sans)}.sc-bar2 button:first-child{border-radius:0 0 0 10px}.sc-bar2 button:last-child{border-radius:0}.sc-bar2 button:hover{background:var(--bg-accent)}
+.sc-host{position:relative;height:560px}.sc-tools{position:absolute;right:16px;top:12px;z-index:6;display:flex}.sc-tools button{width:32px;height:32px;margin-left:-1px;padding:0;background:var(--surface-1)}.sc-tools button:hover{background:var(--surface-2)}.sc-said{min-height:44px;padding:8px 0;border-top:1px solid var(--border);color:var(--text-secondary);font:14px/1.5 var(--font-sans)}.sc-said b{font-weight:600;color:var(--text-primary)}
+.sc-type{position:absolute;z-index:5;box-sizing:border-box;margin:0;padding:4px 6px;border:2px solid var(--fill-accent);border-radius:0;background:var(--surface-1);color:var(--text-primary);resize:none;overflow:hidden;outline:none}`
 
 export const escaped = text => String(text).replace(/[&<>"]/g, mark => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[mark] ?? mark)
 const inScript = value => JSON.stringify(value).replace(/</g, '\\u003c')
 
 export const drawingPage = (code, edits = {}, chat = '') => `<!doctype html><html><head><meta charset="utf-8"><meta name="chat" content="${escaped(chat)}">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; img-src data: blob:; style-src 'unsafe-inline' ${LIBRARIES} https://fonts.googleapis.com; font-src ${LIBRARIES} https://fonts.gstatic.com; script-src 'unsafe-inline' ${LIBRARIES}">
-<link rel="stylesheet" href="${ICONS}"><style>${THEME}body{position:relative;margin:0;padding:12px 16px;background:var(--surface-1);color:var(--text-primary);font:16px/1.7 var(--font-sans)}h1,h2,h3{font-weight:500}a{color:var(--text-accent)}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}${CONTROLS}svg text{font-family:var(--font-sans)}.t,.th{font-size:14px;fill:var(--text-primary)}.th{font-weight:500}.ts{font-size:12px;fill:var(--text-secondary)}.box{fill:var(--surface-1);stroke:var(--border-strong)}.arr{stroke:var(--text-secondary);stroke-width:1.5;fill:none}.node{cursor:pointer}${ramps('light')}@media(prefers-color-scheme:dark){${ramps('dark')}}${EDITOR}</style></head><body>
+<link rel="stylesheet" href="${ICONS}">${fontLinks}<style>${themeCss()}body{position:relative;margin:0;padding:12px 16px;background:transparent;color:var(--text-primary);font:16px/1.7 var(--font-sans)}h1,h2,h3{font-weight:500}a{color:var(--text-accent)}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}${CONTROLS}svg text{font-family:var(--font-sans)}.t,.th{font-size:14px;fill:var(--text-primary)}.th{font-weight:500}.ts{font-size:12px;fill:var(--text-secondary)}.box{fill:var(--surface-1);stroke:var(--border-strong)}.arr{stroke:var(--text-secondary);stroke-width:1.5;fill:none}.node{cursor:pointer}${ramps}${SQUARE}${EDITOR}</style></head><body>
 <svg width="0" height="0" style="position:absolute"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5"/></marker></defs></svg>
 <script>window.sendPrompt=function(t){parent.postMessage({say:String(t)},'*')};window.openLink=function(u){parent.postMessage({open:String(u)},'*')}</script>
 <div id="sc-d">${code}</div>

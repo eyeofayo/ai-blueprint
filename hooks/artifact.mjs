@@ -1,23 +1,26 @@
 // The planner as a Claude artifact: its one page, and what is kept in its storage. A document for each ticket, one for each
 // drawing (its code and the changes made to it), and one for the projects and ticket pages.
-import { DARK, LIGHT, drawingPage, readEdits } from './page.mjs'
+import { drawingPage, readEdits } from './page.mjs'
 import { contents } from './plan.mjs'
-import { themeCss } from './themes.mjs'
+import { fontLinks, themeCss } from './themes.mjs'
 
 const inScript = value => JSON.stringify(value).replace(/</g, '\\u003c')
-const vars = text => Object.fromEntries(text.split(';').filter(Boolean).map(one => [one.slice(2, one.indexOf(':')), one.slice(one.indexOf(':') + 1)]))
+
+/** What draws a diagram in solid lines, in the order it must load: these files of live/window. */
+export const SOLID = ['solid/hairline-kernel.js', 'solid/solid.js', 'solid-diagrams.js', 'solid-frame.js']
 
 /** The whole page: the planner's styles and script, and the empty page a drawing is put into. */
-export const artifactPage = (css, js) => `<!DOCTYPE html>
-<html lang="en" data-host="claude">
+export const artifactPage = (css, js, solid = '') => `<!DOCTYPE html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>AI Blueprint</title>
-<meta name="claude:search" content="AI Blueprint, a planner kept from a chat: projects down the left, a board of five stages with cards dragged between them, what is on the page down the right, and every diagram as a page of its own in a floating menu. A card opens beside the board with its steps and a box for the user's answer. Also called a kanban board, project board or roadmap.">
+<title>Scaffolding Blueprint</title>
+<meta name="claude:search" content="Scaffolding Blueprint, a planner kept from a chat: projects down the left, a board of six stages with cards dragged between them, what is on the page down the right, and every diagram as a page of its own in a floating menu. A card opens beside the board with its steps and a box for the user's answer. Also called a kanban board, project board or roadmap.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css">
+${fontLinks}
 <style>
-${css}${themeCss()}</style>
+${themeCss()}${css}</style>
 </head>
 <body>
 <div class="app">
@@ -26,7 +29,7 @@ ${css}${themeCss()}</style>
 <aside class="rail right" id="right" aria-label="On this page"></aside>
 </div>
 <button class="sc-btn fab" id="fab" aria-label="Pages" aria-expanded="false"><i class="ti ti-layout-sidebar-left-expand" aria-hidden="true"></i></button>
-<script type="application/json" id="shell">${inScript({ page: drawingPage('%%CODE%%', '%%EDITS%%'), light: vars(LIGHT), dark: vars(DARK) })}</script>
+<script type="application/json" id="shell">${inScript({ page: drawingPage('%%CODE%%', '%%EDITS%%'), solid })}</script>
 <script>
 ${js}</script>
 </body>

@@ -1,12 +1,13 @@
-# AI Blueprint
+# Scaffolding Blueprint
 
 A planner that sits beside your chat with Claude. What you and Claude talk about is kept as a board of tickets and a page for every diagram, so you, and the next chat, can see where a project stands without reading back through the text.
 
-Press **AI Blueprint** above the message box (or type `/scaffolding`). It opens in the Claude desktop app's Artifacts panel, as a private page only you can see.
+Press **Scaffolding Blueprint** above the message box (or type `/scaffolding`). It opens in the Claude desktop app's Artifacts panel, as a private page only you can see.
 
 - **Projects** run down the left. Each has a board of six stages: Design, Ready, Building, Testing, Waiting and Done. Drag a card to move it.
 - **Waiting on you**: a card that needs your input carries a red badge. Write your answer in it and press Send to Claude; Claude reads it at the end of the next turn.
 - **Every diagram Claude draws is a page**, listed in the round button at the bottom left. Drawn again, it replaces the page and the earlier version stays behind it.
+- **Diagrams in solid lines.** A flow, tree, stack of layers, bar chart or timeline opens on its page as a line drawing you can turn, move and zoom; press a part to read about it, or press Flat for the drawing as it was in the chat. It is drawn only on that page and only moves when you move it, so it stays light.
 - **What's on the page** runs down the right: how many cards sit in each stage, what waits on you, the newest diagrams.
 - **New project**, **New ticket page** and **Delete** a diagram are in the panel itself. A deleted diagram is only put aside, and Claude can bring it back.
 
@@ -19,16 +20,16 @@ Ask to change a diagram by voice or text: "change Payment to Billing in the orde
 At the prompt of a terminal session:
 
 ```
-/plugin install ai-blueprint --marketplace eyeofayo/ai-blueprint
+/plugin install scaffolding-blueprint --marketplace eyeofayo/scaffolding-blueprint
 ```
 
 From a shell:
 
 ```
-claude plugin install ai-blueprint --marketplace eyeofayo/ai-blueprint
+claude plugin install scaffolding-blueprint --marketplace eyeofayo/scaffolding-blueprint
 ```
 
-In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `eyeofayo/ai-blueprint`, then Add plugin.
+In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `eyeofayo/scaffolding-blueprint`, then Add plugin.
 
 ## Where things are kept
 
@@ -38,6 +39,8 @@ It needs Node.js 18 or newer. Asking Claude to change the words of a diagram als
 
 ## Made with Scaffolding
 
-AI Blueprint is drawn with Scaffolding Components, the skill that has Claude explain with cards, flows, charts and boards instead of walls of text, and it follows the look of [Scaffolding](https://scaffolding.one), the app template by Eccco. Use the two together: the skill draws in the chat, AI Blueprint keeps what it drew.
+Scaffolding Blueprint is drawn with Scaffolding Components, the skill that has Claude explain with cards, flows, charts and boards instead of walls of text, and it wears one theme, Blueprint, by day and by night, from [Scaffolding](https://scaffolding.one), the app template by Eccco. The other themes are there. Use the two together: the skill draws in the chat, Scaffolding Blueprint keeps what it drew.
+
+The solid drawings are made with Solidline, on the Hairline kernel by Lucas Marques (MIT, `live/window/solid/HAIRLINE-LICENSE`).
 
 CC BY-NC 4.0 with the additional permission in LICENSE.

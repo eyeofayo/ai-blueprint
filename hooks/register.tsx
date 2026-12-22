@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, McpToolResult, Register } from 'claude-code'
 
 import type { Board, Drawing, Edits, Ticket, Word } from '../types'
-import { artifactPage, docsOf, drawingDoc, hashOf, listedDocs, places, takeBack, writesFor } from './artifact.mjs'
+import { SOLID, artifactPage, docsOf, drawingDoc, hashOf, listedDocs, places, takeBack, writesFor } from './artifact.mjs'
 import type { Doc, Listed } from './artifact.d.mts'
 import { boardText, changeBoard, readBoard } from './board.mjs'
 import { drawingPage, nameOf, readEdits, shownOf, withEdits } from './page.mjs'
@@ -11,8 +11,8 @@ import { changePlan, contents, placeOf, readPlan } from './plan.mjs'
 const DRAW = 'mcp__visualize__show_widget'
 /** From how many thousand tokens the drawings of a chat are worth taking out of it. */
 const HEAVY = 25
-const about = atom({ plugin: 'ai-blueprint', key: 'about' } as const, { drawings: 0, tickets: 0, yours: 0, weight: 0 }, { shape: 'about-2' })
-const freeing = atom({ plugin: 'ai-blueprint', key: 'freeing' } as const, false, { shape: 'freeing-1' })
+const about = atom({ plugin: 'scaffolding-blueprint', key: 'about' } as const, { drawings: 0, tickets: 0, yours: 0, weight: 0 }, { shape: 'about-2' })
+const freeing = atom({ plugin: 'scaffolding-blueprint', key: 'freeing' } as const, false, { shape: 'freeing-1' })
 
 // What reads the words and the height of a new drawing. Edge can end at once having done nothing, so each is tried until one works.
 const BROWSERS = [
@@ -142,16 +142,16 @@ const loadSynced = async ($: EngineInterface, folder: string): Promise<Synced | 
 }
 const pageNow = async ($: EngineInterface) => {
   const root = slash($.plugin.root)
-  const [css, js] = await Promise.all([$.fs.read(`${root}/live/window/artifact.css`), $.fs.read(`${root}/live/window/artifact.js`)])
+  const [css = '', js = '', ...solid] = await Promise.all(['artifact.css', 'artifact.js', ...SOLID].map(name => $.fs.read(`${root}/live/window/${name}`)))
 
-  return artifactPage(css, js)
+  return artifactPage(css, js, solid.join('\n'))
 }
 // A new page, or a newer one after the mod changed, keeps its storage: only the page is sent again.
 const putPage = async ($: EngineInterface, synced: Synced | undefined) => {
   const page = await pageNow($)
   if (synced && synced.page === hashOf(page)) return synced
   const base = synced ? field(await ask($, 'get_artifact', { slug: synced.slug }), 'version') : ''
-  const made = await ask($, 'publish_version', synced ? { slug: synced.slug, base_version: base, content: page } : { title: `AI Blueprint: ${projectOf(await $.session.root())}`, icon: 'plan', content: page })
+  const made = await ask($, 'publish_version', { title: `Scaffolding Blueprint: ${projectOf(await $.session.root())}`, content: page, ...(synced ? { slug: synced.slug, base_version: base } : { icon: 'plan' }) })
   const slug = field(made, 'slug') || synced?.slug || ''
   await ask($, 'declare_capabilities', { slug, base_version: field(made, 'version'), capabilities: { db: {} } })
 
@@ -178,7 +178,7 @@ const syncNow = async ($: EngineInterface, create: boolean) => {
   await $.fs.write(`${folder}/artifact.json`, JSON.stringify(synced))
   const remote = await pull($, synced.slug, !Object.keys(synced.sent).length)
   for (const one of remote) synced.sent[`${one.collection}/${one.id}`] = [hashOf(one.data), one.version]
-  // A diagram deleted in AI Blueprint is put aside, where the drawings tool can bring it back.
+  // A diagram deleted in Scaffolding Blueprint is put aside, where the drawings tool can bring it back.
   for (const one of remote.filter(each => each.collection === 'requests')) {
     const id = String(one.data['delete'] ?? '')
     if (/^\d+~[\p{L}\p{N}_]+$/u.test(id) && (await $.fs.exists(`${folder}/items/${id}.html`).catch(() => false))) await $.fs.rename(`${folder}/items/${id}.html`, `${folder}/deleted/${id}.html`).catch(() => undefined)
@@ -227,7 +227,7 @@ const openPlanner = async ($: EngineInterface, page = '') => {
   if (synced) {
     const shown = (await $.tool.call({ tool: 'mcp__ccd_view__show_pane', pane: 'artifact' } as never).catch(() => undefined)) as { deny?: string; isError?: boolean } | undefined
     if (shown && shown.deny === undefined && !shown.isError) {
-      $.ui.toast('AI Blueprint is in the Artifacts panel beside the chat.')
+      $.ui.toast('Scaffolding Blueprint is in the Artifacts panel beside the chat.')
       if (ready) void sync($)
 
       return
@@ -314,7 +314,7 @@ const onDrawing = async ($: EngineInterface, asked: Asked): Promise<string> => {
   if (asked.action === 'open') {
     await openPlanner($, String(asked.title ?? ''))
 
-    return 'Opened AI Blueprint beside the chat.'
+    return 'Opened Scaffolding Blueprint beside the chat.'
   }
   if (asked.action === 'restore') {
     const back = pick(gone, asked.drawing)
@@ -359,12 +359,12 @@ const onDrawing = async ($: EngineInterface, asked: Asked): Promise<string> => {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'scaffolding', description: 'Open AI Blueprint beside the chat: your projects, their tickets and diagrams' })
+    await $.command.register({ name: 'scaffolding', description: 'Open Scaffolding Blueprint beside the chat: your projects, their tickets and diagrams' })
     await $.tool.register({
       name: 'drawings',
       title: 'Drawings',
       description:
-        'Changes the inline drawings kept in AI Blueprint beside the chat, when the user asks, by voice or text, to change, move, add to, rename, delete or find one. Changing a kept drawing is far cheaper than drawing it again. Actions: list; words (what a drawing says); change_words (text: the words there now, to: the new ones); add_text (text, x and y in pixels from the top left); move (text: words on the piece, x and y: how far in pixels); take_out (text: words on the piece); rename (title); delete; restore; open (the planner; title: a project or Project/Page, such as Shop/Tickets). drawing is its name, part of it, or "latest".',
+        'Changes the inline drawings kept in Scaffolding Blueprint beside the chat, when the user asks, by voice or text, to change, move, add to, rename, delete or find one. Changing a kept drawing is far cheaper than drawing it again. Actions: list; words (what a drawing says); change_words (text: the words there now, to: the new ones); add_text (text, x and y in pixels from the top left); move (text: words on the piece, x and y: how far in pixels); take_out (text: words on the piece); rename (title); delete; restore; open (the planner; title: a project or Project/Page, such as Shop/Tickets). drawing is its name, part of it, or "latest".',
       searchHint: 'edit delete move rename inline drawing diagram widget text planner',
       inputSchema: {
         type: 'object',
@@ -384,15 +384,15 @@ export const register: Register = on => {
       name: 'tickets',
       title: 'Tickets',
       description:
-        'Keeps the project’s ticket board, shown in AI Blueprint beside the chat under each project. Keep it true as you work, without being asked: add a ticket when work is agreed or held, move it when it starts, waits or is done. Stages: design (being worked out; every decision lives here), ready (agreed, not started: the bubble), building, testing (being validated and tested), waiting (on someone else), done. Set you: true on any ticket that needs the user’s input or action, and false once it no longer does; reply is what the user wrote back from the planner, so read it and act on it. changes is a list, each { add: { title, state, you, note, group, page, due, drawings, points } }, { set: title or number, state, you, title, note, group, page, due, drawings, points } or { drop: title or number }; due is YYYY-MM-DD, group the project (it makes that project’s pages in the planner), page a ticket page of that project when it belongs on one, points the steps it takes, each { text, done }, the whole list every time: give every ticket that is yours the exact steps the user must take, drawings the names of the drawings that belong to it: link the decision card to its ticket, so each can be reviewed and decided in its own view. With no changes it answers the board. This board is only the picture beside the chat: if the user also keeps tickets in another tool you are connected to (Notion, Jira, Asana, Linear or any other), update those too whenever you change this board, in the same turn.',
+        'Keeps the project’s ticket board, shown in Scaffolding Blueprint beside the chat under each project. Keep it true as you work, without being asked: add a ticket when work is agreed or held, move it when it starts, waits or is done. Stages: design (being worked out; every decision lives here), ready (agreed, not started: the bubble), building, testing (being validated and tested), waiting (on someone else), done. Set you: true on any ticket that needs the user’s input or action, and false once it no longer does; reply is what the user wrote back from the planner, so read it and act on it. changes is a list, each { add: { title, state, you, note, group, page, due, drawings, points } }, { set: title or number, state, you, title, note, group, page, due, drawings, points } or { drop: title or number }; due is YYYY-MM-DD, group the project (it makes that project’s pages in the planner), page a ticket page of that project when it belongs on one, points the steps it takes, each { text, done }, the whole list every time: give every ticket that is yours the exact steps the user must take, drawings the names of the drawings that belong to it: link the decision card to its ticket, so each can be reviewed and decided in its own view. With no changes it answers the board. This board is only the picture beside the chat: if the user also keeps tickets in another tool you are connected to (Notion, Jira, Asana, Linear or any other), update those too whenever you change this board, in the same turn.',
       searchHint: 'ticket board bubble backlog plan todo timeline status',
       inputSchema: { type: 'object', properties: { changes: { type: 'array', items: { type: 'object' } } } },
     })
     await $.tool.register({
       name: 'planner',
-      title: 'AI Blueprint',
+      title: 'Scaffolding Blueprint',
       description:
-        'The planner beside the chat: everything talked about, kept as pages of diagrams instead of text. Every project has a Plan and a Tickets page by itself, and each inline drawing is a page of its own. Title every drawing project__page, such as shop__opening_day: that puts it on its page, and drawing the same title again replaces the page and keeps the earlier version, so keep titles steady. Give each subject its own page as the talk reaches it, without being asked: one page, one thing. With no changes it answers the table of contents: read it to know where the project stands. changes is a list, each { project } (a new project), { list, project } (a ticket page in it), { place: drawing, project, page } (moves a drawing to a page) or { drop: name, project } (removes an empty ticket page).',
+        'The planner beside the chat: everything talked about, kept as pages of diagrams instead of text. Every project has a Plan and a Tickets page by itself, and each inline drawing is a page of its own. Title every drawing project__page, such as shop__opening_day: that puts it on its page, and drawing the same title again replaces the page and keeps the earlier version, so keep titles steady. Give each subject its own page as the talk reaches it, without being asked: one page, one thing. A flow, tree, stack of layers, bar chart or timeline should also carry its data, as the last thing in its code, so its page in the planner can draw it in solid lines the user can turn and zoom (the chat still shows only the flat one): <script type="application/json" class="sc-solid">DATA</script>, DATA being one of { kind: "flow", items: [{ id, label, note, state }], links: [{ from, to, label }] }, { kind: "tree", root: { label, note, state, children: [...] } }, { kind: "layers", items: [{ label, note, state }] } (first on top), { kind: "bars", items: [{ label, value, note }], unit } or { kind: "timeline", items: [{ label, when, note, state }] }, in strict JSON; labels short, at most 40 items, state one of design, ready, building, testing, waiting, done, and note, state and link labels optional. With no changes it answers the table of contents: read it to know where the project stands. changes is a list, each { project } (a new project), { list, project } (a ticket page in it), { place: drawing, project, page } (moves a drawing to a page) or { drop: name, project } (removes an empty ticket page).',
       searchHint: 'planner pages projects plan documentation table of contents diagrams of this chat',
       inputSchema: { type: 'object', properties: { changes: { type: 'array', items: { type: 'object' } } } },
     })
@@ -405,14 +405,14 @@ export const register: Register = on => {
     const { list, board } = await refresh($)
     await openPlanner($)
 
-    return { text: `${list.length} diagrams and ${board.tickets.length} tickets in AI Blueprint.` }
+    return { text: `${list.length} diagrams and ${board.tickets.length} tickets in Scaffolding Blueprint.` }
   })
   // The answer stands in for the tool; every other call goes on untouched.
   on('tool.call', async ($, e, next) => {
     const tool = e.tool as string
     const asked = e as unknown as Asked & { changes?: Record<string, unknown>[]; title?: unknown; widget_code?: unknown }
-    if (tool === 'mcp__ai-blueprint__drawings') return { result: await onDrawing($, asked).catch(no => `That did not work: ${String(no)}`) } as never
-    if (tool === 'mcp__ai-blueprint__planner') {
+    if (tool === 'mcp__scaffolding-blueprint__drawings') return { result: await onDrawing($, asked).catch(no => `That did not work: ${String(no)}`) } as never
+    if (tool === 'mcp__scaffolding-blueprint__planner') {
       const { folder, list, board } = await refresh($)
       const changes = (Array.isArray(asked.changes) ? asked.changes.slice(0, 300) : []).map(one => (one['place'] === undefined ? one : { ...one, place: pick(list, one['place'])?.id ?? '' }))
       if (changes.length) return { result: (await onPlan($, changes)).map((done, at) => `${done ? 'Done' : 'Not understood'}: ${JSON.stringify(changes[at])}`).join('\n') } as never
@@ -420,7 +420,7 @@ export const register: Register = on => {
 
       return { result: book.map(project => `${project.name}: ${project.pages.map(page => page.name).join('; ')}`).join('\n') } as never
     }
-    if (tool === 'mcp__ai-blueprint__tickets') {
+    if (tool === 'mcp__scaffolding-blueprint__tickets') {
       const lines: string[] = []
       const { list } = await refresh($)
       const withIds = (from: Record<string, unknown>) => (Array.isArray(from['drawings']) ? { ...from, drawings: from['drawings'].map(name => pick(list, name)?.id).filter(Boolean) } : from)
@@ -457,7 +457,7 @@ export const register: Register = on => {
 
     return (
       <Box gap={1}>
-        <Button key="planner" onPress={() => openPlanner($)}>{now.yours ? `AI Blueprint (${now.yours} waiting on you)` : 'AI Blueprint'}</Button>
+        <Button key="planner" onPress={() => openPlanner($)}>{now.yours ? `Scaffolding Blueprint (${now.yours} waiting on you)` : 'Scaffolding Blueprint'}</Button>
         {now.weight >= HEAVY && !sure && <Button key="free" onPress={() => update($, freeing, () => true)}>{`Free ${now.weight}k`}</Button>}
         {sure && <Text dimColor>The chat becomes a summary; the drawings stay.</Text>}
         {sure && (

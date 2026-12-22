@@ -24,7 +24,7 @@ const beneath = (on: On, files = new Map<string, string>()) => {
   return files
 }
 const at = 'C:/Users/me/.claude/scaffolding-drawings/D-work'
-const BAND = { component: 'AbovePrompt', requestId: 'band', plugin: 'ai-blueprint' } as const
+const BAND = { component: 'AbovePrompt', requestId: 'band', plugin: 'scaffolding-blueprint' } as const
 
 test('each drawing in the chat is kept, with the chat it was made in', async ($, on) => {
   const files = beneath(on)
@@ -40,7 +40,7 @@ test('each drawing in the chat is kept, with the chat it was made in', async ($,
 
 test('a ticket Claude adds is kept, and moves when told', async ($, on) => {
   const files = beneath(on)
-  const call = (changes: object[]) => $.tool.call({ tool: 'mcp__ai-blueprint__tickets', changes } as never)
+  const call = (changes: object[]) => $.tool.call({ tool: 'mcp__scaffolding-blueprint__tickets', changes } as never)
   expect(JSON.stringify(await call([{ add: { title: 'Order the beans', state: 'ready' } }]))).toContain('#1 Order the beans: ready')
   expect(JSON.stringify(await call([{ set: 'beans', state: 'done' }]))).toContain('#1 Order the beans: done')
   expect(JSON.stringify(await call([{ set: 'no such thing', state: 'done' }]))).toContain('No ticket is')
@@ -51,7 +51,7 @@ test('a ticket Claude adds is kept, and moves when told', async ($, on) => {
 test('a drawing takes its place in the planner from its title, and the table of contents says so', async ($, on) => {
   const board = JSON.stringify({ next: 2, tickets: [{ id: 1, title: 'Pick a name', state: 'decide', note: '', group: 'Shop', due: '', at: 1, log: [[1, 'decide']] }] })
   const files = beneath(on, new Map([[`${at}/board.json`, board]]))
-  const planner = async (changes?: object[]) => JSON.stringify(await $.tool.call({ tool: 'mcp__ai-blueprint__planner', ...(changes ? { changes } : {}) } as never))
+  const planner = async (changes?: object[]) => JSON.stringify(await $.tool.call({ tool: 'mcp__scaffolding-blueprint__planner', ...(changes ? { changes } : {}) } as never))
   await $.tool.call({ tool: DRAW, title: 'shop__opening_day', widget_code: '<b>Saturday</b>' } as never)
   for (let turn = 0; turn < 400; turn += 1) await Promise.resolve()
   expect(files.get(`${at}/plan.json`)).toContain('Opening day')
@@ -65,7 +65,7 @@ test('a drawing takes its place in the planner from its title, and the table of 
 test('one button above the message box opens the planner', async ($, on) => {
   const board = JSON.stringify({ next: 2, tickets: [{ id: 1, title: 'Pick a name', state: 'decide', note: '', group: '', due: '', at: 1, log: [[1, 'decide']] }] })
   beneath(on, new Map([[`${at}/board.json`, board]]))
-  await $.tool.call({ tool: 'mcp__ai-blueprint__tickets' } as never)
+  await $.tool.call({ tool: 'mcp__scaffolding-blueprint__tickets' } as never)
   const ui = await $.ui.mount({ ...BAND, props: {}, surface: 'desktop' } as never)
   expect((await ui.find({ type: 'Button', key: 'planner' }))?.text).toContain('1 waiting on you')
   await ui.unmount()

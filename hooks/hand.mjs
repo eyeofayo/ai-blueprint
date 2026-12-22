@@ -1,29 +1,17 @@
-const RAMPS = {
-  purple: ['#EEEDFE', '#534AB7', '#3C3489', '#CECBF6'],
-  teal: ['#E1F5EE', '#0F6E56', '#085041', '#9FE1CB'],
-  coral: ['#FAECE7', '#993C1D', '#712B13', '#F5C4B3'],
-  pink: ['#FBEAF0', '#993556', '#72243E', '#F4C0D1'],
-  gray: ['#EFEFEF', '#5E5E5E', '#444444', '#D1D1D1'],
-  blue: ['#E6F1FB', '#185FA5', '#0C447C', '#B5D4F4'],
-  green: ['#EAF3DE', '#3B6D11', '#27500A', '#C0DD97'],
-  amber: ['#FAEEDA', '#854F0B', '#633806', '#FAC775'],
-  red: ['#FCEBEB', '#A32D2D', '#791F1F', '#F7C1C1'],
-}
-// The shades behind a drawing's c-* classes, light or dark.
-export const ramps = mode =>
-  Object.entries(RAMPS)
-    .map(([name, [pale, mid, deep, soft]]) => {
-      const [fill, line, strong, weak] = mode === 'dark' ? [deep, soft, soft, soft] : [pale, mid, deep, mid]
-      const shapes = ['rect', 'circle', 'ellipse'].map(tag => `.c-${name}>${tag},${tag}.c-${name}`).join()
+const RAMPS = { purple: '#CECBF6', teal: '#9FE1CB', coral: '#F5C4B3', pink: '#F4C0D1', gray: '#D1D1D1', blue: '#B5D4F4', green: '#C0DD97', amber: '#FAC775', red: '#F7C1C1' }
+// The shades behind a drawing's c-* classes: a tint of the sheet, with its line and words in the shade itself.
+export const ramps = Object.entries(RAMPS)
+  .map(([name, shade]) => {
+    const shapes = ['rect', 'circle', 'ellipse'].map(tag => `.c-${name}>${tag},${tag}.c-${name}`).join()
 
-      return `${shapes}{fill:${fill};stroke:${line}}.c-${name}>.th,.c-${name}>.t{fill:${strong}}.c-${name}>.ts{fill:${weak}}`
-    })
-    .join('')
+    return `${shapes}{fill:color-mix(in srgb,${shade} 18%,var(--surface-1));stroke:${shade}}.c-${name}>:is(.th,.t,.ts){fill:${shade}}`
+  })
+  .join('')
 
 // What runs inside each kept drawing: it puts the person's changes back on top of the drawing every time it draws, and in
 // edit mode lets them drag a piece, change words, add text and take pieces out. Changes are kept apart from the
 // drawing's own code, so the original is always underneath.
-export const HAND = `var SC_RAMPS = ${JSON.stringify({ light: ramps('light'), dark: ramps('dark') })};` + String.raw`(function () {
+export const HAND = String.raw`(function () {
   var root = document.getElementById('sc-d'), layer = document.getElementById('sc-n');
   var E = Object.assign({ words: [], notes: [], moves: {}, gone: [], ends: {} }, JSON.parse(document.getElementById('sc-e').textContent || '{}'));
   var editing = false, sel = null, drag = null, box = null, SVGNS = 'http://www.w3.org/2000/svg';
@@ -217,12 +205,7 @@ export const HAND = `var SC_RAMPS = ${JSON.stringify({ light: ramps('light'), da
   }, true);
   addEventListener('message', function (e) {
     if (e.source !== parent || !e.data) return;
-    if (e.data.theme && e.data.theme.vars) {
-      var dress = document.getElementById('sc-theme') || document.createElement('style'), mode = e.data.theme.mode === 'dark' ? 'dark' : 'light';
-      dress.id = 'sc-theme';
-      dress.textContent = ':root{color-scheme:' + mode + ';' + Object.keys(e.data.theme.vars).map(function (k) { return '--' + k.replace(/[^a-z0-9-]/g, '') + ':' + String(e.data.theme.vars[k]).replace(/[;{}<]/g, '') + ';'; }).join('') + '}' + SC_RAMPS[mode];
-      document.head.append(dress); document.documentElement.dataset.mode = mode; mark();
-    }
+    if (e.data.theme) { document.documentElement.dataset.theme = e.data.theme === 'dark' ? 'dark' : 'light'; mark(); }
     if ('edit' in e.data) { editing = !!e.data.edit; document.documentElement.classList.toggle('sc-editing', editing); if (editing) parent.postMessage({ start: JSON.parse(JSON.stringify(E)) }, '*'); else pick(null); }
     if (e.data.note) {
       E.notes.push({ x: 24, y: Math.max(12, Math.round(document.body.getBoundingClientRect().height) - 60), t: 'New text' });

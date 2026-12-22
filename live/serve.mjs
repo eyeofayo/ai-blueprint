@@ -10,8 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { changeBoard, readBoard } from '../hooks/board.mjs'
 import { ALL, changePlan, contents, readPlan } from '../hooks/plan.mjs'
 import { freshened, nameOf, shownOf, withEdits } from '../hooks/page.mjs'
-import { HOSTS } from '../hooks/themes.mjs'
-import { artifactPage, docId, drawingDoc, hashOf, places } from '../hooks/artifact.mjs'
+import { SOLID, artifactPage, docId, drawingDoc, hashOf, places } from '../hooks/artifact.mjs'
 
 const [folder, project = 'project', chat = ''] = process.argv.slice(2)
 const secret = randomBytes(18).toString('hex')
@@ -23,17 +22,17 @@ const carry = (id, from, to, as = id) => {
   mkdirSync(join(folder, to), { recursive: true })
   renameSync(file(from, id), file(to, as))
 }
-// The page itself: plain files, in the look of the chat it stands beside.
+// The page itself: plain files, in the Blueprint theme.
 const here = import.meta.dirname ?? fileURLToPath(new URL('.', import.meta.url))
-// Where Claude's Artifacts panel is not, Blueprint is the same page, served here. Its storage is a stand-in that reads
+// Where Claude's Artifacts panel is not, Scaffolding Blueprint is the same page, served here. Its storage is a stand-in that reads
 // these files and writes back to them.
-const HOST = HOSTS.includes(process.env.BLUEPRINT_HOST) ? process.env.BLUEPRINT_HOST : 'claude'
-const LOCAL = `<script>{const h=new URLSearchParams(location.search).get('host')||'${HOST}';if(${JSON.stringify(HOSTS)}.includes(h))document.documentElement.dataset.host=h;let sig='';let data;const subs={tickets:[],drawings:[],plan:[]};
+const LOCAL = `<script>{let sig='';let data;const subs={tickets:[],drawings:[],plan:[]};
 const fire=()=>{if(!data)return;subs.tickets.forEach(f=>f({docs:data.tickets.map(t=>({id:String(t.id),data:()=>t}))}));subs.drawings.forEach(f=>f({docs:data.drawings.map(d=>({id:d.key,data:()=>d}))}));subs.plan.forEach(f=>f({exists:true,data:()=>data.plan}))};
 const poll=async()=>{try{const j=await(await fetch('docs?since='+sig)).json();if(!j.same){sig=j.sig;data=j;fire()}}catch{}setTimeout(poll,1500)};poll();
 const send=(path,how,fields)=>fetch('doc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({path,how,fields})}).then(r=>{if(!r.ok)throw new Error('refused');sig=''});
 window.claude={use:async()=>({collection:c=>({onSnapshot:cb=>{(subs[c]??[]).push(cb);fire()}}),doc:p=>({onSnapshot:cb=>{subs.plan.push(cb);fire()},update:f=>send(p,'update',f),set:f=>send(p,'set',f)})})}}</script>`
-const page = () => artifactPage(readFileSync(join(here, 'window', 'artifact.css'), 'utf8'), readFileSync(join(here, 'window', 'artifact.js'), 'utf8')).replace('<script type="application/json"', () => `${LOCAL}<script type="application/json"`)
+const part = name => readFileSync(join(here, 'window', name), 'utf8')
+const page = () => artifactPage(part('artifact.css'), part('artifact.js'), SOLID.map(part).join('\n')).replace('<script type="application/json"', () => `${LOCAL}<script type="application/json"`)
 const stampOf = path => (existsSync(path) ? statSync(path).mtimeMs : 0)
 const docs = since => {
   const ids = idsIn('items')
