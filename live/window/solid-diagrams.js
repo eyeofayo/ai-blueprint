@@ -1,6 +1,6 @@
 /*
  * SolidDiagrams(HL, S) -> { mount(host, data, on), KINDS, check(data) }
- *   HL is the Hairline kernel, S = SolidKit(HL). Plain script, no imports; evaluate it with
+ *   HL is the engine (SolidEngine), S = SolidKit(HL). Plain script, no imports; evaluate it with
  *   new Function(code + '\nreturn SolidDiagrams;')()(HL, S).
  *
  * data (state is one of design, ready, building, testing, waiting, done; every note is optional):
@@ -221,7 +221,7 @@ function SolidDiagrams(HL, S) {
     const out2 = items.map((it, i) => {
       const bk = block('b' + i, i, X(i), Y(i), 0, W, D, Hf, it.state);
       labels.push({ text: it.label, p: [X(i) + W / 2, Y(i) + D + 1, 0], item: i, align: 'below', prio: 0, capU: PX * 0.94 });
-      return { id: String(it.id), label: it.label, note: it.note, state: it.state, parts: bk.parts, box: bk.box };
+      return { id: String(it.id), label: it.label, note: it.note, state: it.state, parts: bk.parts, box: bk.box, apart: 10 + col[i] * 7 };
     });
     const x1 = (cols - 1) * PX + W + 10, y1 = gapY(rows - 1) + 10;
     const floor = { id: 'board', item: null, box: [-10, -8, -2.2, x1, y1, 0], r: 4, b: 0.6, marks: floorMarks, bg: true };
@@ -254,7 +254,7 @@ function SolidDiagrams(HL, S) {
       const y0 = nd.depth * TY + BY, z0 = zOf(nd.depth);
       const bk = block('n' + i, i, nd.x, y0, z0, W, D, Hf, nd.t.state);
       labels.push({ text: nd.t.label, p: [nd.x + W / 2, y0 + D + 1, z0], item: i, align: 'below', prio: 0, capU: PXT * 0.96 });
-      return { id: idOf('n', nd.t, i), label: nd.t.label, note: nd.t.note, state: nd.t.state, parts: bk.parts, box: bk.box };
+      return { id: idOf('n', nd.t, i), label: nd.t.label, note: nd.t.note, state: nd.t.state, parts: bk.parts, box: bk.box, apart: 12 + nd.depth * 9 };
     });
     nodes.forEach((nd, i) => {
       if (!nd.kids.length) return;
@@ -285,7 +285,7 @@ function SolidDiagrams(HL, S) {
       else marks.push({ face: '+z', pts: rect(5, 5, W - 5, D - 5), closed: true, tone: 'mid' });
       const part = { id: 'l' + i, item: i, box: [0, 0, z0, W, D, z0 + T], r: 3, b: 1.1, marks, tone: L.tone, free: true };
       labels.push({ text: it.label, p: [W + PL + 3, D / 2, z0 + T / 2], item: i, align: 'right', prio: 0, capPx: 170 });
-      return { id: idOf('l', it, i), label: it.label, note: it.note, state: it.state, parts: [part], box: [0, 0, z0, W, D, z0 + T], slide: [0, slide, 0] };
+      return { id: idOf('l', it, i), label: it.label, note: it.note, state: it.state, parts: [part], box: [0, 0, z0, W, D, z0 + T], slide: [0, slide, 0], apart: (n - 1 - i) * 9 + 6 };
     });
     const top = n * P;
     const post = (x0) => ({ id: 'post' + x0, item: null, box: [x0, 2, 0, x0 + PL, D - 2, top + 2], r: 1.5, b: 0.8, marks: [] });
@@ -310,7 +310,7 @@ function SolidDiagrams(HL, S) {
       const part = { id: 'c' + i, item: i, box: [x0, 0, 0, x0 + W, D, h], r: 2.5, b: Math.min(1, h / 2.4), marks: [{ face: '+z', pts: rect(x0 + 2.5, 2.5, x0 + W - 2.5, D - 2.5), tint: 'p1' }] };
       labels.push({ text: it.label, p: [x0 + W / 2, D + 1, 0], item: i, align: 'below', prio: 1, capU: PB * 0.98 });
       labels.push({ text: fmt(it.value), p: [x0 + W / 2, 0, h], item: i, align: 'above', prio: 0, capPx: 80, t: 'value' });
-      return { id: idOf('b', it, i), label: it.label, note: it.note, value: it.value, text: fmt(it.value) + unit, parts: [part], box: [x0, 0, 0, x0 + W, D, h] };
+      return { id: idOf('b', it, i), label: it.label, note: it.note, value: it.value, text: fmt(it.value) + unit, parts: [part], box: [x0, 0, 0, x0 + W, D, h], apart: 8 + i * 4 };
     });
     const step = niceStep(max), wallMarks = [];
     for (let v = step; v <= max * 1.001; v += step) {
@@ -332,7 +332,7 @@ function SolidDiagrams(HL, S) {
       const x0 = i * PT, bk = block('t' + i, i, x0, 0, RT, W, D, Hf, it.state);
       labels.push({ text: it.label, p: [x0 + W / 2, D + 1, RT], item: i, align: 'below', prio: 0, capU: PT * 1.5, dy: (i % 2) * 15 });
       if (it.when != null && it.when !== '') labels.push({ text: String(it.when), p: [x0 + W / 2, bk.back, bk.box[5]], item: i, align: 'above', prio: 1, capU: PT * 1.2, t: 'muted' });
-      return { id: idOf('t', it, i), label: it.label, note: it.note, state: it.state, when: it.when, parts: bk.parts, box: bk.box };
+      return { id: idOf('t', it, i), label: it.label, note: it.note, state: it.state, when: it.when, parts: bk.parts, box: bk.box, apart: 8 + i * 4 };
     });
     const x1 = (n - 1) * PT + W + 14;
     const rail = { id: 'rail', item: null, box: [-14, -6, 0, x1, D + 6, RT], r: 3, b: 0.8, marks: [{ face: '+z', pts: [[-8, D / 2], [x1 - 8, D / 2]], tone: 'lo' }], bg: true };
@@ -349,11 +349,11 @@ function SolidDiagrams(HL, S) {
     styleOnce(doc);
     const saved = { position: host.style.position };
     const setVar = (k, v) => host.style.setProperty(k, v);
-    setVar('--hairline-plate', 'var(--surface-color,var(--background-color))');
-    setVar('--hairline-hi', 'var(--text-color)');
-    setVar('--hairline-edge', 'color-mix(in srgb,var(--text-color) 80%,var(--surface-color,var(--background-color)))');
-    setVar('--hairline-mid', 'color-mix(in srgb,var(--text-color) 52%,var(--surface-color,var(--background-color)))');
-    setVar('--hairline-lo', 'color-mix(in srgb,var(--text-color) 34%,var(--surface-color,var(--background-color)))');
+    setVar('--line-plate', 'var(--surface-color,var(--background-color))');
+    setVar('--line-hi', 'var(--text-color)');
+    setVar('--line-edge', 'color-mix(in srgb,var(--text-color) 80%,var(--surface-color,var(--background-color)))');
+    setVar('--line-mid', 'color-mix(in srgb,var(--text-color) 52%,var(--surface-color,var(--background-color)))');
+    setVar('--line-lo', 'color-mix(in srgb,var(--text-color) 34%,var(--surface-color,var(--background-color)))');
     if (!host.style.position) host.style.position = 'relative';
     const over = doc.createElement('div');
     over.className = 'sd-over';
@@ -361,6 +361,12 @@ function SolidDiagrams(HL, S) {
 
     let D = data, key = JSON.stringify(data), plan, sc, input, ro, home0 = { az: 14, el: 40 };
     let sel = null, hov = null, camKeep = null;
+    const LIMITS = { az: [-52, 52], el: [20, 62] };
+    const VIEWS = { '3/4': null, Front: { az: 0, el: 10 }, Back: { az: 180, el: 10 }, Left: { az: -90, el: 10 }, Right: { az: 90, el: 10 }, Top: { az: 0, el: 88 }, Bottom: { az: 0, el: -88 } };
+    // what the person has asked for besides turning: kept across a rebuild of the drawing
+    const ctl = { view: '3/4', wide: false, inside: false, cut: { on: false, axis: 1, at: 0.5, flip: false }, apart: 0, spin: false };
+    const tell = () => on.state && on.state(snapshot());
+    const snapshot = () => ({ view: ctl.view, inside: ctl.inside, cut: { ...ctl.cut }, apart: ctl.apart, spin: ctl.spin, calm: !!reduced() });
     const live = [];
     const fill = () => host.hasAttribute('data-fill') || !!host.style.height;
     const size = () => {
@@ -397,13 +403,14 @@ function SolidDiagrams(HL, S) {
 
     function build() {
       plan = LAYOUTS[D.kind](D);
+      plan.lift = Math.max(0, ...plan.items.map((it) => it.apart || 0));
       const [w, h] = size();
       const b = plan.bounds, span = Math.max(b[3] - b[0], b[4] - b[1]);
       home0 = pickHome(b, w, h);
       const SNAPS = [home0, { az: -home0.az, el: home0.el }, { az: 45, el: 35.26 }, { az: -45, el: 35.26 }, { az: 20, el: 56 }];
       sc = S.scene(host, {
         w, h, az: camKeep ? camKeep.az : home0.az, el: camKeep ? camKeep.el : home0.el, scale: 1.4,
-        limits: { az: [-52, 52], el: [20, 62], zoom: [0.55, 6], pan: span * 0.7 },
+        limits: { az: LIMITS.az, el: LIMITS.el, zoom: [0.55, 6], pan: span * 0.7 },
         snap: SNAPS, snapWithin: 9, label: `${D.kind} diagram`,
       });
       const root = sc.node(null);
@@ -440,16 +447,19 @@ function SolidDiagrams(HL, S) {
       });
       fit(true);
       applySel();
+      restore();
       sc.render(clock());
     }
 
-    const framePts = () => {
-      const b = plan.bounds, e = plan.slideRight ? 0 : 0;
+    // the drawing's box with the parts as far apart as they are now
+    const roomPts = () => {
+      const b = plan.bounds.slice();
+      b[5] += plan.lift * ctl.apart;
       const pts = [];
-      for (const x of [b[0], b[3] + e]) for (const y of [b[1], b[4]]) for (const z of [b[2], b[5]]) pts.push([x, y, z]);
+      for (const x of [b[0], b[3]]) for (const y of [b[1], b[4]]) for (const z of [b[2], b[5]]) pts.push([x, y, z]);
       return pts;
     };
-    function fit(snap) { sc.fit(framePts(), clock(), { margin: w9(), dur: snap || reduced() ? 1 : 700, max: 5 }); }
+    function fit(snap) { sc.fit(roomPts(), clock(), { margin: w9(), dur: snap || reduced() ? 1 : 700, max: 5 }); }
     const w9 = () => (sc.w < 520 ? 0.9 : 0.86);
 
     // ---- tones
@@ -490,6 +500,66 @@ function SolidDiagrams(HL, S) {
     function home() { const now = clock(); home0 = pickHome(plan.bounds, sc.w, sc.h); sc.look({ az: home0.az, el: home0.el }, now, { dur: dur(700) }); fit(false); }
     const moved = () => { const c = sc.cam; return Math.abs(c.zoom.t - 1) > 1e-3 || Math.abs(c.px.t) > 1e-3 || Math.abs(c.py.t) > 1e-3 || Math.abs(c.raw.az - home0.az) > 0.5 || Math.abs(c.raw.el - home0.el) > 0.5; };
 
+    // ---- views, inside lines, cut, take apart and a slow turn
+    const widen = () => { if (ctl.wide) return; ctl.wide = true; sc.limits.az = null; sc.limits.el = [-88, 88]; };
+    const narrow = () => { if (!ctl.wide) return; ctl.wide = false; sc.limits.az = LIMITS.az; sc.limits.el = LIMITS.el; };
+    function setView(name) {
+      if (!(name in VIEWS)) return;
+      ctl.view = name;
+      const v = VIEWS[name];
+      if (!v) { narrow(); home(); } else {
+        widen();
+        const turns = Math.round((sc.cam.raw.az - v.az) / 360) * 360;
+        sc.look({ az: v.az + turns, el: v.el }, clock(), { dur: dur(700) });
+        fit(false);
+      }
+      tell();
+    }
+    function setInside(onNow) { ctl.inside = !!onNow; sc.inside(ctl.inside); tell(); }
+    function applyCut() {
+      const c = ctl.cut;
+      if (!c.on) { sc.section(null); return; }
+      const b = plan.bounds.slice(), k = c.axis;
+      b[5] += plan.lift * ctl.apart;
+      const lo = b[k], hi = b[k + 3], pad = (hi - lo) * 0.03, pos = lo - pad + (hi - lo + 2 * pad) * c.at, N = [0, 0, 0];
+      N[k] = c.flip ? 1 : -1;
+      sc.section({ N, d: c.flip ? pos : -pos, hatch: Math.max(b[3] - b[0], b[4] - b[1]) / 44 });
+    }
+    function setCut(next) {
+      Object.assign(ctl.cut, next);
+      applyCut(); tell();
+    }
+    function setApart(v, glide) {
+      ctl.apart = clamp(v, 0, 1);
+      const now = clock();
+      plan.items.forEach((it) => {
+        const z = (it.apart || 0) * ctl.apart;
+        if (glide) it.node.go('z', z, now, { dur: dur(850) }); else it.node.set('z', z);
+      });
+      applyCut(); if (glide) fit(false);
+      sc.wake(); tell();
+    }
+    const spinner = HL.register(host, (dt, now) => {
+      if (!ctl.spin || !sc) return false;
+      sc.look({ az: sc.cam.raw.az + 7 * dt }, now, true);
+      return true;
+    });
+    function setSpin(onNow) {
+      if (onNow && reduced()) onNow = false;
+      ctl.spin = !!onNow;
+      if (ctl.spin) { widen(); spinner.wake(); }
+      tell();
+    }
+    const grab = () => { if (ctl.spin) setSpin(false); };
+    for (const ev of ['pointerdown', 'wheel', 'keydown', 'touchstart']) host.addEventListener(ev, grab, { capture: true, passive: true });
+    function restore() {
+      if (ctl.wide) { ctl.wide = false; widen(); }
+      sc.inside(ctl.inside);
+      setApart(ctl.apart, false);
+      applyCut();
+      if (ctl.spin) spinner.wake();
+    }
+
     // ---- labels: projected from the scene, never overlapping, the farther one hidden
     function placeLabels() {
       if (!sc || !live.length) return;
@@ -497,7 +567,8 @@ function SolidDiagrams(HL, S) {
       const k = host.clientWidth && sc.w ? host.clientWidth / sc.w : 1;
       const rects = [], order = [];
       for (const l of live) {
-        l.skip = !!l.only && !(l.only.includes(sel) || l.only.includes(hov));
+        const gone = l.item != null && plan.items[l.item].parts.every((p) => !p.vis);
+        l.skip = gone || (cn.k < 0 && l.item !== sel && l.item !== hov) || (!!l.only && !(l.only.includes(sel) || l.only.includes(hov)));
         if (l.skip) { l.el.setAttribute('data-hide', ''); continue; }
         const it = l.item != null ? plan.items[l.item] : null;
         const nd = it && it.node ? it.node.cur : null;
@@ -561,14 +632,22 @@ function SolidDiagrams(HL, S) {
       },
       destroy() {
         ro.disconnect();
+        spinner.unregister();
+        for (const ev of ['pointerdown', 'wheel', 'keydown', 'touchstart']) host.removeEventListener(ev, grab, { capture: true });
         if (sc) sc.destroy();
         over.remove();
-        for (const v of ['--hairline-plate', '--hairline-hi', '--hairline-edge', '--hairline-mid', '--hairline-lo']) host.style.removeProperty(v);
+        for (const v of ['--line-plate', '--line-hi', '--line-edge', '--line-mid', '--line-lo']) host.style.removeProperty(v);
         host.style.position = saved.position;
         if (!host.getAttribute('style')) host.removeAttribute('style');
         sc = null; plan = null; live.length = 0;
       },
-      home, zoom(by) { sc.zoomAt(by, sc.w / 2, sc.h / 2); },
+      home() { ctl.view = '3/4'; narrow(); home(); tell(); },
+      zoom(by) { sc.zoomAt(by, sc.w / 2, sc.h / 2); },
+      controls: {
+        views: Object.keys(VIEWS), view: setView, inside: setInside, cut: setCut, apart: setApart, spin: setSpin,
+        // Take apart at a glide, or stepped by a slider (glide false)
+        state: snapshot,
+      },
       select,
       anchors() {
         return plan.items.map((it) => {

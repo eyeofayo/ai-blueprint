@@ -5,742 +5,147 @@ html,body{margin:0;height:100%}body{background-color:var(--background-color);bac
 #bar{position:fixed;top:0;left:0;right:0;height:28px;padding:5px 10px;box-sizing:border-box;z-index:5;color:var(--text-muted)}
 #wrap{position:absolute;top:30px;left:0;right:0;bottom:0}
 #h{width:100%;height:100%}
-</style><div id=bar></div><div id=wrap><div id=h data-fill></div></div><script>/* hairline kernel sha256:ba43117ef91a5e4590cd18300452cec0fa6c321658438bf5d58ab626b752cd91 */
-/*
- * HL: everything a figure may call. Read this index; the code under it is the
- * package's src/core, unchanged, and a figure should not need to read it.
+</style><div id=bar></div><div id=wrap><div id=h data-fill></div></div><script>/*
+ * Solidline engine: the small motion and drawing base under the kit. A plain script with no imports; it defines SolidEngine.
  *
- * Every figure is drawn in a 400 × 320 viewBox. World space is x/y on the
- * ground and z up. Plates are filled with the ground colour and painted back
- * to front, so a nearer one covers a farther one: append in that order. At
- * the default camera, Cam(45, 0.5, S), +x runs down to the right and +y down
- * to the left, so the corner with the largest x and y is nearest the viewer:
- * append by ascending x + y, from the far corner (smallest x and y) to it.
+ *   const S = SolidKit(SolidEngine)
  *
- * Camera
- *   Cam(azDeg, k, S)                       a camera: azimuth in degrees, k = sin(elevation) (0.5 is the 2:1 view), S = scale
- *   fit(C, points, cx, cy)                 centres the box of [x, y, z] points on (cx, cy); call it once, before proj
- *                                          it only centres, it never scales: choose S by trying values, with the most extreme pose in points.
- *                                          The six figures use S 1.42 to 2.12; the boxes they fit come out 230 to 310 wide and 180 to 245 tall
- *   proj(C)                                returns P(x, y, z), which gives [sx, sy]
- *   unproj(C, sx, sy, z)                   the world [x, y] under a screen point, on the plane at height z
- *   facing(C)                              returns front(sample): whether a ring sample faces the camera
- * Rounded solids
- *   rrect(u0, v0, u1, v1, r, n)            a rounded rectangle, as a ring of samples {u, v, nu, nv}
- *   circ(R, n)                             a circle, as a ring
- *   rings(x0, y0, x1, y1, r, b)            [ring, inner]: a rounded footprint and its crease ring, inset by b
- *                                          r, the corner radius, is cut to half the shorter side. b, the crease's inset in world units
- *                                          (0.6 to 2.2 in the figures), must stay under half the shorter side or the crease turns inside out
- *   prism(P, front, ring, inner, z0, z1)   {sil, crease}: a solid standing from z0 to z1, as two path strings
- *   ringAt(P, ring, z)                     the ring's points, projected at height z
- *   run(ring, keep)                        the one cyclic run of samples that pass keep
- *   hull(points)                           the convex hull of screen points
- *   extremes(P, ring)                      [left, right, nearest] samples: where dashed drops fall from
- *   fillet(points, radii, n)               rounds every vertex of a closed polygon; returns the new points
- *                                          radii is an array, one radius per vertex, each cut to half its shorter edge; a single number gives NaN.
- *                                          n is the steps round each corner, default 4: each vertex becomes n + 1 points
- *   ghost(P, front, ring, z0, depth)       a reflection's path {d, y0, y1}; reflect() draws it for you
- * Paths and numbers
- *   poly(points)                           a closed path string
- *   open(points)                           an open polyline string
- *   seg(a, b)                              one segment between two screen points [sx, sy], as its own subpath; project world points with P first
+ *   mk(tag, attrs, parent)       one SVG element, its attributes set, appended to the parent
  *   clamp(v, a, b)
- *   lerp(a, b, t)
- *   rad(deg)
- *   r2(n)                                  two decimals
- * The continuous clock: one spring per moving number
- *   spring(x, opts)                        at rest on x; write .t to retarget; opts {k, c, m, eps}, default k 100, c 18, m 1
- *   stepS(sp, dt)                          advances by dt seconds; returns whether it is still moving
- * The discrete clock: a 700ms tween on (.32, .72, 0, 1)
- *   tween(v, dur)                          at rest on v; dur defaults to 700 (ms)
- *   tset(tw, to, now, delay)               retargets from where it is, after delay ms: the stagger
- *                                          the same target again does nothing, so calling it on every pointer move is safe
- *   tval(tw, now)                          its value at now
- *   tdone(tw, now)                         whether it has landed
- *   bezier(x1, y1, x2, y2)                 a CSS cubic-bezier, as a function of progress
- *   EASE_LIFT                              the lift curve itself
- *   reducedMotion()                        true when the reader asked for less motion; springs and tweens already land at once
- *   setReducedMotion(on)                   the loop's business, not a figure's
- * Physics: the bench's sliders, shared by every spring, tween and tour on the page
- *   physics()                              {stiffness, damping, speed}, each 1 by default; read-only for a figure
- *   setPhysics(o)                          the bench's business: stiffness scales every spring's k, damping its c,
- *                                          speed its time and every tween's length (set after the change) and the tour's pace
- * Drawing
- *   mk(tag, attrs, parent)                 one svg element: the only way a figure makes a node
- *   solid(parent)                          {g, sil, cr}: a group holding a silhouette path and a crease path
- *   put(solid, paths)                      writes prism()'s {sil, crease} into solid()'s {sil, cr}: sil into sil, crease into cr
- *   flatDot(parent, C, r, cls)             a dot lying on the ground plane; cls is "dot", "dot m" or "dot off"
- *   place(el, point)                       moves a dot or a circle to [sx, sy]
- *   reflect(svg, parent, P, front, ring, z0, depth)   a fading mirror under a solid
- *   fade(svg, y0, y1, a0)                  a vertical fade, as a mask; returns the value for a mask attribute
- * Life
- *   register(stage, tick)                  joins the one frame loop; tick(dt in seconds, now in ms) returns true to ask for another frame; gives {wake, unregister}
- *   pointer(stage, handlers)               {move(point), down(point), leave()}, points in viewBox units; returns its disposer
- *   disposer()                             {add, on, dispose}: collects tear-down, so destroy is bag.dispose
- * The bench's business, not a figure's
- *   css(lightDark)
- *   inject(root)
- *   tour(stage, stops, onStop)             an unseen pointer that walks the stops, [x, y] in viewBox units or null to leave, and gives way to a real one; onStop(i) on each arrival; returns {stop}
- *   LAP                                    the default stops: a diamond around the centre, then a leave
- *
- * Classes, on path, polygon, ellipse and line. They are the whole palette; a
- * figure sets no colour, width or fill of its own.
- *     (none)   filled with the ground colour, medium stroke
- *     sil      the silhouette's stroke        hi    the bright stroke: the only highlight
- *     lo       the dim stroke                 nf    no fill        fo   fill only, no stroke
- *     dash     a dashed guide
- *     dot      a bright dot                   dot m   a medium dot     dot off   a dim dot
+ *   spring(x, opts)              a damped spring at rest on x: .x value, .v speed, .t target; opts {k 100, c 18, m 1, eps}
+ *   stepS(sp, dt)                advances it dt seconds in small steps; true while it still moves; lands exactly on its target
+ *   tween(v, dur)                an ease from v that leaves quickly and settles softly: .from .to .t0 .dur .base
+ *   tset(tw, to, now, delay)     retarget from where it is now; the same target again changes nothing
+ *   tval(tw, now) / tdone(tw, now)
+ *   reducedMotion()              true when the reader asked for less motion; springs and tweens then land at once
+ *   register(stage, tick)        joins the one shared frame loop; tick(dt seconds, now ms) returns true to be called again;
+ *                                gives {wake, unregister}; nothing runs for a stage off screen or in a hidden tab
+ *   disposer()                   {add(fn), on(target, event, handler, options), dispose()}
+ *   inject(root)                 the base styles for a drawing (tones come from the page's CSS variables)
  */
-var HL = (() => {
-  var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+var SolidEngine = (() => {
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-  // packages/hairline/src/core/kernel.ts
-  var kernel_exports = {};
-  __export(kernel_exports, {
-    Cam: () => Cam,
-    EASE_LIFT: () => EASE_LIFT,
-    LAP: () => LAP,
-    bezier: () => bezier,
-    circ: () => circ,
-    clamp: () => clamp,
-    css: () => css,
-    disposer: () => disposer,
-    extremes: () => extremes,
-    facing: () => facing,
-    fade: () => fade,
-    fillet: () => fillet,
-    fit: () => fit,
-    flatDot: () => flatDot,
-    ghost: () => ghost,
-    hull: () => hull,
-    inject: () => inject,
-    lerp: () => lerp,
-    mk: () => mk,
-    open: () => open,
-    place: () => place,
-    physics: () => physics,
-    pointer: () => pointer,
-    poly: () => poly,
-    prism: () => prism,
-    proj: () => proj,
-    put: () => put,
-    r2: () => r2,
-    rad: () => rad,
-    reducedMotion: () => reducedMotion,
-    reflect: () => reflect,
-    register: () => register,
-    ringAt: () => ringAt,
-    rings: () => rings,
-    rrect: () => rrect,
-    run: () => run,
-    seg: () => seg,
-    setPhysics: () => setPhysics,
-    setReducedMotion: () => setReducedMotion,
-    solid: () => solid,
-    spring: () => spring,
-    stepS: () => stepS,
-    tdone: () => tdone,
-    tour: () => tour,
-    tset: () => tset,
-    tval: () => tval,
-    tween: () => tween,
-    unproj: () => unproj
-  });
+  const mk = (tag, attrs, parent) => {
+    const doc = (parent && parent.ownerDocument) || document;
+    const el = doc.createElementNS(SVGNS, tag);
+    if (attrs) for (const k in attrs) if (attrs[k] != null) el.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(el);
+    return el;
+  };
 
-  // packages/hairline/src/core/iso.ts
-  var clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  var lerp = (a, b, t) => a + (b - a) * t;
-  var rad = (d) => d * Math.PI / 180;
-  var r2 = (n) => Math.round(n * 100) / 100;
-  var poly = (pts) => "M" + pts.map((p) => r2(p[0]) + " " + r2(p[1])).join("L") + "Z";
-  var seg = (a, b) => `M${r2(a[0])} ${r2(a[1])}L${r2(b[0])} ${r2(b[1])}`;
-  var open = (pts) => pts.length < 2 ? "" : "M" + pts.map((p) => r2(p[0]) + " " + r2(p[1])).join("L");
-  var Cam = (azDeg, k, S) => ({ az: rad(azDeg), k, S, ox: 0, oy: 0 });
-  function proj(C) {
-    const c = Math.cos(C.az), s = Math.sin(C.az), zf = Math.sqrt(1 - C.k * C.k);
-    return (x, y, z) => {
-      const X = x * c - y * s, Y = x * s + y * c;
-      return [C.ox + C.S * X, C.oy + C.S * (Y * C.k - z * zf)];
-    };
-  }
-  function unproj(C, sx, sy, z) {
-    const c = Math.cos(C.az), s = Math.sin(C.az), zf = Math.sqrt(1 - C.k * C.k);
-    const X = (sx - C.ox) / C.S, Y = ((sy - C.oy) / C.S + z * zf) / C.k;
-    return [X * c + Y * s, -X * s + Y * c];
-  }
-  function fit(C, pts, cx, cy) {
-    C.ox = 0;
-    C.oy = 0;
-    const P = proj(C);
-    let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
-    for (const p of pts) {
-      const q = P(p[0], p[1], p[2]);
-      a = Math.min(a, q[0]);
-      b = Math.max(b, q[0]);
-      c = Math.min(c, q[1]);
-      d = Math.max(d, q[1]);
-    }
-    C.ox = cx - (a + b) / 2;
-    C.oy = cy - (c + d) / 2;
-  }
-  function rrect(u0, v0, u1, v1, r, n = 4) {
-    r = Math.max(0, Math.min(r, (u1 - u0) / 2, (v1 - v0) / 2));
-    const out = [];
-    for (const [cu, cv, a0] of [[u1 - r, v1 - r, 0], [u0 + r, v1 - r, 90], [u0 + r, v0 + r, 180], [u1 - r, v0 + r, 270]])
-      for (let k = 0; k <= n; k++) {
-        const a = rad(a0 + 90 * k / n), ca = Math.cos(a), sa = Math.sin(a);
-        out.push({ u: cu + r * ca, v: cv + r * sa, nu: ca, nv: sa });
-      }
-    return out;
-  }
-  function circ(R, n = 96) {
-    const out = [];
-    for (let k = 0; k < n; k++) {
-      const a = k / n * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
-      out.push({ u: R * ca, v: R * sa, nu: ca, nv: sa });
-    }
-    return out;
-  }
-  function hull(input) {
-    const pts = input.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const x = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-    const lo = [], up = [];
-    for (const p of pts) {
-      while (lo.length > 1 && x(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop();
-      lo.push(p);
-    }
-    for (let i = pts.length - 1; i >= 0; i--) {
-      const p = pts[i];
-      while (up.length > 1 && x(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop();
-      up.push(p);
-    }
-    lo.pop();
-    up.pop();
-    return lo.concat(up);
-  }
-  var ringAt = (P, ring, z) => ring.map((q) => P(q.u, q.v, z));
-  var facing = (C) => {
-    const s = Math.sin(C.az), c = Math.cos(C.az);
-    return (q) => q.nu * s + q.nv * c >= -1e-6;
+  let quiet = null;
+  const reducedMotion = () => {
+    try { return !!(quiet || (quiet = matchMedia('(prefers-reduced-motion: reduce)'))).matches; } catch (no) { return false; }
   };
-  function run(ring, keep) {
-    const n = ring.length;
-    let s = -1;
-    for (let i = 0; i < n; i++) if (keep(ring[i]) && !keep(ring[(i + n - 1) % n])) {
-      s = i;
-      break;
-    }
-    if (s < 0) return keep(ring[0]) ? ring.slice() : [];
-    const out = [];
-    for (let k = 0; k < n && keep(ring[(s + k) % n]); k++) out.push(ring[(s + k) % n]);
-    return out;
-  }
-  function prism(P, front, ring, inner, z0, z1) {
-    return {
-      sil: poly(hull(ringAt(P, ring, z1).concat(ringAt(P, ring, z0)))),
-      crease: inner ? open(ringAt(P, run(inner, front), z1)) : ""
-    };
-  }
-  var rings = (x0, y0, x1, y1, r, b) => [
-    rrect(x0, y0, x1, y1, r),
-    rrect(x0 + b, y0 + b, x1 - b, y1 - b, Math.max(0.3, r - b))
-  ];
-  function extremes(P, ring) {
-    const pr = ring.map((q) => P(q.u, q.v, 0));
-    let a = 0, b = 0, c = 0;
-    pr.forEach((p, k) => {
-      if (p[0] < pr[a][0]) a = k;
-      if (p[0] > pr[b][0]) b = k;
-      if (p[1] > pr[c][1]) c = k;
-    });
-    return [ring[a], ring[b], ring[c]];
-  }
-  function fillet(pts, rs, n = 4) {
-    const m = pts.length, out = [];
-    for (let i = 0; i < m; i++) {
-      const a = pts[(i + m - 1) % m], p = pts[i], b = pts[(i + 1) % m];
-      const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
-      const t = Math.min(rs[i], la / 2, lb / 2);
-      const p1 = [p[0] + (a[0] - p[0]) / la * t, p[1] + (a[1] - p[1]) / la * t];
-      const p2 = [p[0] + (b[0] - p[0]) / lb * t, p[1] + (b[1] - p[1]) / lb * t];
-      for (let k = 0; k <= n; k++) {
-        const s = k / n, w = 1 - s;
-        out.push([w * w * p1[0] + 2 * w * s * p[0] + s * s * p2[0], w * w * p1[1] + 2 * w * s * p[1] + s * s * p2[1]]);
-      }
-    }
-    return out;
-  }
-  function ghost(P, front, ring, z0, depth) {
-    const f = run(ring, front), lowP = ringAt(P, f, z0 - depth);
-    return {
-      d: open(lowP) + [f[0], f[f.length - 1]].map((q) => seg(P(q.u, q.v, z0), P(q.u, q.v, z0 - depth))).join(""),
-      y0: Math.min(...ringAt(P, f, z0).map((p) => p[1])),
-      y1: Math.max(...lowP.map((p) => p[1])) + 2
-    };
-  }
 
-  // packages/hairline/src/core/motion.ts
-  var reduced = false;
-  var setReducedMotion = (on) => {
-    reduced = on;
-  };
-  var reducedMotion = () => reduced;
-  var feel = { stiffness: 1, damping: 1, speed: 1 };
-  var FEEL = { stiffness: [0.2, 4], damping: [0.2, 4], speed: [0.1, 4] };
-  var physics = () => ({ ...feel });
-  var setPhysics = (o = {}) => {
-    for (const key in FEEL) if (Number.isFinite(o[key])) feel[key] = clamp(o[key], FEEL[key][0], FEEL[key][1]);
-    boards.forEach((b) => wake(b));
-  };
-  function spring(x, o = {}) {
-    return { x, v: 0, t: x, k: o.k ?? 100, c: o.c ?? 18, m: o.m ?? 1, eps: o.eps ?? 0.01 };
-  }
-  function stepS(sp, dt) {
-    if (reduced) {
-      sp.x = sp.t;
-      sp.v = 0;
-      return false;
-    }
-    const span = dt * feel.speed, kk = sp.k * feel.stiffness, cc = sp.c * feel.damping;
-    const n = Math.max(1, Math.ceil(span * 240)), h = span / n;
+  const spring = (x, o = {}) => ({ x, v: 0, t: x, k: o.k ?? 100, c: o.c ?? 18, m: o.m ?? 1, eps: o.eps ?? 0.001 });
+  const stepS = (sp, dt) => {
+    if (reducedMotion()) { sp.x = sp.t; sp.v = 0; return false; }
+    if (sp.x === sp.t && sp.v === 0) return false;
+    // sub-steps keep a long dt stable
+    const n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n;
     for (let i = 0; i < n; i++) {
-      const a = (-kk * (sp.x - sp.t) - cc * sp.v) / sp.m;
-      sp.v += a * h;
+      sp.v += ((sp.t - sp.x) * sp.k - sp.v * sp.c) / sp.m * h;
       sp.x += sp.v * h;
     }
-    if (Math.abs(sp.x - sp.t) < sp.eps && Math.abs(sp.v) < sp.eps * 10) {
-      sp.x = sp.t;
-      sp.v = 0;
-      return false;
-    }
+    if (Math.abs(sp.x - sp.t) < sp.eps && Math.abs(sp.v) < sp.eps * 10) { sp.x = sp.t; sp.v = 0; return false; }
     return true;
-  }
-  function bezier(x1, y1, x2, y2) {
-    const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
-    const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
-    const X = (u) => ((ax * u + bx) * u + cx) * u;
-    const Y = (u) => ((ay * u + by) * u + cy) * u;
-    const dX = (u) => (3 * ax * u + 2 * bx) * u + cx;
-    return (t) => {
-      if (t <= 0) return 0;
-      if (t >= 1) return 1;
-      let u = t;
-      for (let i = 0; i < 8; i++) {
-        const e = X(u) - t;
-        if (Math.abs(e) < 1e-5) break;
-        const d = dX(u);
-        if (Math.abs(d) < 1e-6) break;
-        u -= e / d;
-      }
-      if (!(u >= 0 && u <= 1) || Math.abs(X(u) - t) > 1e-4) {
-        let lo = 0, hi = 1;
-        u = t;
-        for (let i = 0; i < 24; i++) {
-          if (X(u) < t) lo = u;
-          else hi = u;
-          u = (lo + hi) / 2;
-        }
-      }
-      return Y(u);
-    };
-  }
-  var EASE_LIFT = bezier(0.32, 0.72, 0, 1);
-  var tween = (v, dur = 700) => ({ from: v, to: v, t0: -1e9, dur });
-  var tval = (tw, now) => {
-    const p = clamp((now - tw.t0) / tw.dur, 0, 1);
-    return tw.from + (tw.to - tw.from) * (reduced ? 1 : EASE_LIFT(p));
   };
-  var tset = (tw, to, now, delay) => {
-    if (tw.to === to) return;
+
+  const ease = (p) => 1 - Math.pow(1 - p, 3);
+  const tween = (v, dur = 700) => ({ from: v, to: v, t0: -Infinity, dur, base: dur });
+  const tval = (tw, now) => {
+    if (now >= tw.t0 + tw.dur) return tw.to;
+    if (now <= tw.t0) return tw.from;
+    return tw.from + (tw.to - tw.from) * ease((now - tw.t0) / tw.dur);
+  };
+  const tdone = (tw, now) => now >= tw.t0 + tw.dur;
+  const tset = (tw, to, now, delay = 0) => {
+    if (to === tw.to) return;
     tw.from = tval(tw, now);
     tw.to = to;
-    tw.base = tw.base ?? tw.dur;
-    tw.dur = tw.base / feel.speed;
-    tw.t0 = now + delay / feel.speed;
+    if (reducedMotion()) { tw.from = to; tw.t0 = -Infinity; return; }
+    tw.t0 = now + delay;
   };
-  var tdone = (tw, now) => reduced || now >= tw.t0 + tw.dur;
 
-  // packages/hairline/src/core/stage.ts
-  var NS = "http://www.w3.org/2000/svg";
-  function mk(tag, attrs, parent) {
-    const e = document.createElementNS(NS, tag);
-    if (attrs) for (const k in attrs) e.setAttribute(k, String(attrs[k]));
-    if (parent) parent.appendChild(e);
-    return e;
-  }
-  function solid(parent) {
-    const g = mk("g", {}, parent);
-    return { g, sil: mk("path", { class: "sil" }, g), cr: mk("path", { class: "nf lo" }, g) };
-  }
-  var put = (el, s) => {
-    el.sil.setAttribute("d", s.sil);
-    el.cr.setAttribute("d", s.crease);
+  // One frame loop for every stage on the page.
+  const stages = new Set();
+  let frame = 0, last = 0, watcher = null;
+  const seen = () => {
+    if (watcher || typeof IntersectionObserver !== 'function') return;
+    watcher = new IntersectionObserver((list) => {
+      for (const one of list) for (const s of stages) if (s.stage === one.target) s.on_screen = one.isIntersecting;
+      go();
+    });
   };
-  var flatDot = (parent, C, r, cls) => mk("ellipse", { rx: r2(r * C.S), ry: r2(r * C.S * C.k), class: cls }, parent);
-  var place = (el, q) => {
-    el.setAttribute("cx", String(r2(q[0])));
-    el.setAttribute("cy", String(r2(q[1])));
-  };
-  var fid = 0;
-  function fade(svg, y0, y1, a0 = 0.7) {
-    const id = "hl-fd" + ++fid, defs = mk("defs", {}, svg);
-    const lg = mk("linearGradient", { id: id + "g", gradientUnits: "userSpaceOnUse", x1: 0, y1: r2(y0), x2: 0, y2: r2(y1) }, defs);
-    mk("stop", { offset: 0, "stop-color": "#fff", "stop-opacity": a0 }, lg);
-    mk("stop", { offset: 1, "stop-color": "#fff", "stop-opacity": 0 }, lg);
-    const m = mk("mask", { id, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: 400, height: 320 }, defs);
-    mk("rect", { x: 0, y: 0, width: 400, height: 320, fill: `url(#${id}g)` }, m);
-    return `url(#${id})`;
-  }
-  function reflect(svg, parent, P, front, ring, z0, depth) {
-    const r = ghost(P, front, ring, z0, depth);
-    const gh = mk("g", { class: "ghost", mask: fade(svg, r.y0, r.y1) }, parent);
-    mk("path", { d: r.d }, gh);
-  }
-  var boards = [];
-  var byStage = /* @__PURE__ */ new Map();
-  var raf = 0;
-  var last = 0;
-  var io = null;
-  var rm = null;
-  function frame() {
-    const now = performance.now();
-    const dt = Math.min(0.05, Math.max(0, (now - last) / 1e3));
+  const run = (now) => {
+    frame = 0;
+    const dt = clamp((now - last) / 1000, 0, 0.1);
     last = now;
-    let any = false;
-    for (const b of boards.slice()) if (b.vis && b.awake) {
-      try {
-        b.awake = !!b.tick(dt, now);
-      } catch (err) {
-        b.awake = false;
-        setTimeout(() => {
-          throw err;
-        });
-      }
-      any = any || b.awake;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    let again = false;
+    for (const s of [...stages]) {
+      if (!s.on || !s.on_screen) continue;
+      if (s.tick(dt, now)) again = true; else s.on = false;
     }
-    raf = any ? requestAnimationFrame(frame) : 0;
-  }
-  function wake(b) {
-    b.awake = true;
-    if (!raf) {
-      last = performance.now();
-      raf = requestAnimationFrame(frame);
-    }
-  }
-  var onMotion = () => {
-    setReducedMotion(!!rm?.matches);
-    boards.forEach(wake);
+    if (again) frame = requestAnimationFrame(run);
   };
-  function start() {
-    if (io) return;
-    io = new IntersectionObserver((es) => {
-      for (const e of es) {
-        const set = byStage.get(e.target);
-        if (!set) continue;
-        for (const b of set) {
-          b.vis = e.isIntersecting;
-          if (b.vis) wake(b);
-        }
-      }
-    }, { rootMargin: "80px" });
-    rm = matchMedia("(prefers-reduced-motion: reduce)");
-    setReducedMotion(rm.matches);
-    rm.addEventListener("change", onMotion);
-  }
-  function stop() {
-    if (raf) cancelAnimationFrame(raf);
-    raf = 0;
-    io?.disconnect();
-    io = null;
-    rm?.removeEventListener("change", onMotion);
-    rm = null;
-  }
-  function register(stage, tick) {
-    start();
-    const b = { stage, tick, vis: false, awake: true };
-    boards.push(b);
-    const peers = byStage.get(stage);
-    if (peers) {
-      for (const p of peers) b.vis = p.vis;
-      peers.add(b);
-      if (b.vis) wake(b);
-    } else {
-      byStage.set(stage, /* @__PURE__ */ new Set([b]));
-      io.observe(stage);
-    }
-    tick(0, performance.now());
-    let gone = false;
-    return {
-      wake: () => {
-        if (!gone) wake(b);
-      },
-      unregister: () => {
-        if (gone) return;
-        gone = true;
-        boards = boards.filter((x) => x !== b);
-        const set = byStage.get(stage);
-        if (set) {
-          set.delete(b);
-          if (!set.size) {
-            byStage.delete(stage);
-            io?.unobserve(stage);
-          }
-        }
-        if (!boards.length) stop();
-      }
-    };
-  }
-  var handlers = /* @__PURE__ */ new WeakMap();
-  var touring = /* @__PURE__ */ new WeakMap();
-  function pointer(stage, on) {
-    handlers.set(stage, on);
-    let tm = 0;
-    const pt = (e) => {
-      const r = stage.getBoundingClientRect();
-      return [(e.clientX - r.left) / r.width * 400, (e.clientY - r.top) / r.height * 320];
-    };
-    const move = (e) => {
-      clearTimeout(tm);
-      touring.get(stage)?.hold();
-      on.move(pt(e), e);
-    };
-    const down = (e) => {
-      clearTimeout(tm);
-      touring.get(stage)?.hold();
-      if (e.pointerType !== "mouse") stage.releasePointerCapture?.(e.pointerId);
-      if (on.down) on.down(pt(e), e);
-      else on.move(pt(e), e);
-    };
-    const leave = (e) => {
-      clearTimeout(tm);
-      tm = window.setTimeout(() => {
-        on.leave(e);
-        touring.get(stage)?.release();
-      }, e.pointerType === "mouse" ? 0 : 1400);
-    };
-    stage.addEventListener("pointermove", move);
-    stage.addEventListener("pointerdown", down);
-    stage.addEventListener("pointerleave", leave);
-    return () => {
-      clearTimeout(tm);
-      if (handlers.get(stage) === on) handlers.delete(stage);
-      stage.removeEventListener("pointermove", move);
-      stage.removeEventListener("pointerdown", down);
-      stage.removeEventListener("pointerleave", leave);
-    };
-  }
-  var LAP = [[128, 150], [200, 118], [272, 150], [200, 206], null];
-  var TRAVEL = 900;
-  var DWELL = 1200;
-  var REST = 1800;
-  var RESUME = 1200;
-  var STAGGER = 450;
-  var GHOST = { pointerType: "ghost" };
-  var started = 0;
-  function entry([x, y]) {
-    const dx = x - 200, dy = y - 160;
-    if (!dx && !dy) return [200, 320];
-    const k = Math.min(dx ? (dx > 0 ? 200 : -200) / dx : Infinity, dy ? (dy > 0 ? 160 : -160) / dy : Infinity);
-    return [200 + dx * k, 160 + dy * k];
-  }
-  function tour(stage, stops, onStop) {
-    let i = 0;
-    let wait = RESUME + STAGGER * (started++ % 4);
-    let t = -1;
-    let at = null;
-    let origin = [200, 320];
-    let hand = false, keys = stage.contains(stage.ownerDocument.activeElement);
-    let gone = false;
-    const leave = () => {
-      at = null;
-      t = -1;
-      handlers.get(stage)?.leave(GHOST);
-    };
-    const tick = (step) => {
-      const dt = step * feel.speed;
-      if (hand || keys || !stops.length) return false;
-      if (reducedMotion()) {
-        if (at) leave();
-        return false;
-      }
-      if (wait > 0) {
-        wait -= dt * 1e3;
-        return true;
-      }
-      const stop2 = stops[i];
-      if (stop2 === null) {
-        if (at) leave();
-        onStop?.(i);
-        i = (i + 1) % stops.length;
-        wait = REST;
-        return true;
-      }
-      const h = handlers.get(stage);
-      if (!h) return true;
-      if (t < 0) {
-        origin = at ?? entry(stop2);
-        t = 0;
-      }
-      t = Math.min(TRAVEL, t + dt * 1e3);
-      const k = EASE_LIFT(t / TRAVEL);
-      at = [origin[0] + (stop2[0] - origin[0]) * k, origin[1] + (stop2[1] - origin[1]) * k];
-      h.move(at, GHOST);
-      if (t < TRAVEL) return true;
-      onStop?.(i);
-      i = (i + 1) % stops.length;
-      t = -1;
-      wait = DWELL;
-      return true;
-    };
-    const take = () => {
-      at = null;
-      t = -1;
-    };
-    const give = () => {
-      if (hand || keys) return;
-      i = 0;
-      t = -1;
-      wait = RESUME;
-      board.wake();
-    };
-    const me = {
-      hold: () => {
-        hand = true;
-        take();
-      },
-      release: () => {
-        if (!hand) return;
-        hand = false;
-        give();
-      }
-    };
-    const focusIn = () => {
-      keys = true;
-      take();
-    };
-    const focusOut = (e) => {
-      if (keys && !stage.contains(e.relatedTarget)) {
-        keys = false;
-        give();
-      }
-    };
-    stage.addEventListener("focusin", focusIn);
-    stage.addEventListener("focusout", focusOut);
-    touring.set(stage, me);
-    const board = register(stage, tick);
-    return {
-      stop: () => {
-        if (gone) return;
-        gone = true;
-        board.unregister();
-        stage.removeEventListener("focusin", focusIn);
-        stage.removeEventListener("focusout", focusOut);
-        if (touring.get(stage) === me) touring.delete(stage);
-        if (at) leave();
-      }
-    };
-  }
-  function disposer() {
-    let fns = [];
-    return {
-      add: (fn) => {
-        fns.push(fn);
-      },
-      on: (target, type, fn, opts) => {
-        const h = fn;
-        target.addEventListener(type, h, opts);
-        fns.push(() => target.removeEventListener(type, h, opts));
-      },
-      dispose: () => {
-        const run2 = fns;
-        fns = [];
-        for (let i = run2.length - 1; i >= 0; i--) run2[i]();
-      }
-    };
-  }
+  const go = () => {
+    if (frame) return;
+    for (const s of stages) if (s.on && s.on_screen) { last = performance.now() - 16; frame = requestAnimationFrame(run); return; }
+  };
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) go(); });
 
-  // packages/hairline/src/core/styles.ts
-  var LIGHT = { plate: "#ffffff", hi: "#232327", edge: "#a4a4ac", mid: "#c3c3c9", lo: "#e0e0e4" };
-  var DARK = { plate: "#08090a", hi: "#d0d6e0", edge: "#5b5d64", mid: "#3e3e44", lo: "#29292d" };
-  var KEYS = ["plate", "hi", "edge", "mid", "lo"];
-  var vars = (p) => KEYS.map((k) => `--hl-${k}:var(--hairline-${k},${p[k]});`).join("");
-  var EASE = "cubic-bezier(0.5,0,0.1,1)";
-  var SVG = ":where([data-hairline]>svg)";
-  function css(lightDark) {
-    const both = Object.fromEntries(KEYS.map((k) => [k, `light-dark(${LIGHT[k]},${DARK[k]})`]));
-    return [
-      // the box, and the palette: light unless something below says otherwise
-      `:where([data-hairline]){display:block;position:relative;aspect-ratio:5/4;touch-action:pan-y;user-select:none;-webkit-user-select:none;--hl-sw:var(--hairline-stroke,0.9);${vars(LIGHT)}}`,
-      // the page's color-scheme
-      lightDark ? `:where([data-hairline]){${vars(both)}}` : "",
-      // an ancestor that says dark
-      `:where(.dark,[data-theme="dark"]) :where([data-hairline]){${vars(DARK)}}`,
-      // the figure's own theme option
-      `:where([data-hairline][data-hairline-theme="light"]){${vars(LIGHT)}}`,
-      `:where([data-hairline][data-hairline-theme="dark"]){${vars(DARK)}}`,
-      `:where([data-hairline]:focus-visible){outline:1.5px solid var(--hl-hi);outline-offset:2px}`,
-      `${SVG}{position:absolute;inset:0;width:100%;height:100%;display:block}`,
-      // Riffle's live region: read, not seen
-      `:where([data-hairline]>[data-hairline-live]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}`,
-      // the drawing: plates are filled with the plate colour and painted back to front
-      `${SVG} :where(path,polygon,ellipse,line){fill:var(--hl-plate);stroke:var(--hl-mid);stroke-width:var(--hl-sw);vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round;transition:stroke 260ms ${EASE}}`,
-      `${SVG} :where(.nf){fill:none}`,
-      `${SVG} :where(.fo){stroke:none}`,
-      `${SVG} :where(.sil){stroke:var(--hl-edge)}`,
-      `${SVG} :where(.hi){stroke:var(--hl-hi)}`,
-      `${SVG} :where(.lo){stroke:var(--hl-lo)}`,
-      `${SVG} :where(.dash){stroke-dasharray:1 3}`,
-      `${SVG} :where(.dot){stroke:none;fill:var(--hl-hi);transition:fill 260ms ${EASE}}`,
-      `${SVG} :where(.dot.m){fill:var(--hl-edge)}`,
-      `${SVG} :where(.dot.off){fill:var(--hl-lo)}`,
-      `${SVG} :where(.ghost path){fill:none;stroke:var(--hl-mid)}`
-    ].join("");
-  }
-  var done = /* @__PURE__ */ new WeakSet();
-  function inject(root) {
-    if (done.has(root)) return;
-    done.add(root);
-    const doc = root.nodeType === 9 ? root : root.ownerDocument;
-    const win = doc.defaultView;
-    const text = css(!!win?.CSS?.supports?.("color", "light-dark(#000,#fff)"));
-    if (win && "adoptedStyleSheets" in root) {
-      try {
-        const sheet = new win.CSSStyleSheet();
-        sheet.replaceSync(text);
-        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-        return;
-      } catch {
-      }
-    }
-    const style = doc.createElement("style");
-    style.setAttribute("data-hairline-style", "");
-    style.textContent = text;
-    (root.nodeType === 9 ? doc.head ?? doc.documentElement : root).appendChild(style);
-  }
-  return __toCommonJS(kernel_exports);
+  const register = (stage, tick) => {
+    seen();
+    const s = { stage, tick, on: false, on_screen: true };
+    stages.add(s);
+    if (watcher && stage && stage.nodeType === 1) watcher.observe(stage);
+    return {
+      wake: () => { s.on = true; go(); },
+      unregister: () => { stages.delete(s); if (watcher && stage && stage.nodeType === 1) watcher.unobserve(stage); }
+    };
+  };
+
+  const disposer = () => {
+    const fns = [];
+    return {
+      add: (fn) => { fns.push(fn); return fn; },
+      on: (target, event, handler, options) => {
+        target.addEventListener(event, handler, options);
+        fns.push(() => target.removeEventListener(event, handler, options));
+        return handler;
+      },
+      dispose: () => { while (fns.length) { try { fns.pop()(); } catch (no) { /* one failing cleanup must not stop the rest */ } } }
+    };
+  };
+
+  const BASE = `
+[data-solidline] svg{display:block;width:100%;height:100%;user-select:none;-webkit-user-select:none}
+[data-solidline] text{font-family:inherit}
+@media (prefers-reduced-motion:reduce){[data-solidline] *{transition:none!important;animation:none!important}}
+`;
+  const injected = new WeakSet();
+  const inject = (root) => {
+    const doc = root && root.nodeType === 9 ? root : (root && root.ownerDocument) || document;
+    const into = root && root.nodeType === 11 ? root : doc.head || doc.documentElement;
+    if (injected.has(into)) return;
+    injected.add(into);
+    const st = doc.createElement('style');
+    st.setAttribute('data-solidline-base', '');
+    st.textContent = BASE;
+    into.appendChild(st);
+  };
+
+  return { mk, clamp, spring, stepS, tween, tset, tval, tdone, register, disposer, inject, reducedMotion };
 })();
-/* /hairline kernel */
 
 /*
- * solidline kit. Real 3D solids drawn as Hairline line art, with an orbit camera.
+ * solidline kit. Real 3D solids drawn as line art, with an orbit camera.
  *
- *   const S = SolidKit(HL)            HL is the Hairline kernel the page already loaded
+ *   const S = SolidKit(HL)            HL is the engine the page already loaded: SolidEngine (kit/engine.js)
  *
  * World: x right, y toward the viewer at azimuth 0, z up. A part is a convex solid; non-convex things are several parts.
  *
@@ -971,9 +376,13 @@ function SolidKit(HL) {
   };
   S.bounds = (g) => ({ min: g.min.slice(), max: g.max.slice() });
 
-  S.clip = (g, N, d) => {
+  /**
+   * The part of a convex geom where dot(p,N) >= d. With o.section the marks on the faces are cut too, the cut face is closed
+   * with a tint (class t-cut) and hatch lines every o.hatch units, and its outline is kept as edges.
+   */
+  S.clip = (g, N, d, o = {}) => {
     const P = (i) => [g.v[i * 3], g.v[i * 3 + 1], g.v[i * 3 + 2]];
-    const V = [], key = new Map(), F = [], faceMap = new Map(), cut = [];
+    const V = [], key = new Map(), F = [], faceMap = new Map(), cut = [], segs = [];
     const vid = (p) => {
       const k = Math.round(p[0] * 1e4) + ',' + Math.round(p[1] * 1e4) + ',' + Math.round(p[2] * 1e4);
       let i = key.get(k);
@@ -981,16 +390,16 @@ function SolidKit(HL) {
       return i;
     };
     g.faces.forEach((f, fi) => {
-      const poly = [];
+      const poly = [], hit = [];
       for (let j = 0; j < f.length; j++) {
         const a = P(f[j]), b = P(f[(j + 1) % f.length]), da = dot(a, N) - d, db = dot(b, N) - d;
         if (da >= 0) poly.push(a);
         if ((da >= 0) !== (db >= 0)) {
           const t = da / (da - db), p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-          poly.push(p); cut.push(p);
+          poly.push(p); cut.push(p); hit.push(p);
         }
       }
-      if (poly.length >= 3) { faceMap.set(fi, F.length); F.push(poly.map(vid)); }
+      if (poly.length >= 3) { faceMap.set(fi, F.length); if (hit.length === 2) segs.push([vid(hit[0]), vid(hit[1]), F.length]); F.push(poly.map(vid)); }
     });
     if (!F.length) return null;
     const E = [];
@@ -1004,11 +413,76 @@ function SolidKit(HL) {
       if (db < 0) { const t = da / (da - db); q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
       E.push([vid(p), vid(q), fa, fb]);
     }
+    let cap = -1, ring = null;
     if (cut.length >= 3) {
       const ids = [...new Set(cut.map(vid))];
-      if (ids.length >= 3) F.push(ids);
+      if (ids.length >= 3) {
+        const c = [0, 0, 0];
+        for (const i of ids) for (let k = 0; k < 3; k++) c[k] += V[i][k] / ids.length;
+        const h = Math.abs(N[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], u = unit(cross(h, N)), w = cross(N, u);
+        const ang = (i) => { const r = [V[i][0] - c[0], V[i][1] - c[1], V[i][2] - c[2]]; return Math.atan2(dot(r, w), dot(r, u)); };
+        ids.sort((a, b) => ang(a) - ang(b));
+        cap = F.length; F.push(ids);
+        ring = { c, u, w, ids };
+      }
     }
-    return finish(V, F, E);
+    const out = finish(V, F, E);
+    if (!o.section) return out;
+    // the section: marks cut with the faces they lie on, the cut face's tint and hatch, and its outline
+    const side = (p) => dot(p, N) - d;
+    const mix = (a, b) => { const t = side(a) / (side(a) - side(b)); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; };
+    const flat = (pts) => Float64Array.from(pts.flat());
+    for (const m of g.marks) {
+      const nf = faceMap.get(m.f);
+      if (nf === undefined) continue;
+      const n = m.xyz.length / 3, pts = [];
+      for (let i = 0; i < n; i++) pts.push([m.xyz[i * 3], m.xyz[i * 3 + 1], m.xyz[i * 3 + 2]]);
+      if (m.closed) {
+        const poly = [];
+        for (let i = 0; i < n; i++) {
+          const a = pts[i], b = pts[(i + 1) % n], ia = side(a) >= 0, ib = side(b) >= 0;
+          if (ia) poly.push(a);
+          if (ia !== ib) poly.push(mix(a, b));
+        }
+        if (poly.length >= 3) out.marks.push({ ...m, f: nf, xyz: flat(poly) });
+      } else {
+        let run = null;
+        const flush = () => { if (run && run.length > 1) out.marks.push({ ...m, f: nf, xyz: flat(run) }); run = null; };
+        for (let i = 0; i < n; i++) {
+          const b = pts[i], ib = side(b) >= 0;
+          if (i === 0) { if (ib) run = [b]; continue; }
+          const a = pts[i - 1], ia = side(a) >= 0;
+          if (ia && ib) run.push(b);
+          else if (ia) { run.push(mix(a, b)); flush(); }
+          else if (ib) run = [mix(a, b), b];
+        }
+        flush();
+      }
+    }
+    if (ring) {
+      const { c, u, w, ids } = ring, poly = ids.map((i) => V[i]);
+      out.marks.push({ f: cap, xyz: flat(poly), closed: true, tone: 'lo', tint: 'cut' });
+      const hd = unit([u[0] + w[0], u[1] + w[1], u[2] + w[2]]), pd = cross(N, hd), sp = o.hatch || 4;
+      const loc = poly.map((p) => { const r = [p[0] - c[0], p[1] - c[1], p[2] - c[2]]; return [dot(r, hd), dot(r, pd)]; });
+      let pmin = 1e9, pmax = -1e9;
+      for (const q of loc) { pmin = Math.min(pmin, q[1]); pmax = Math.max(pmax, q[1]); }
+      for (let t = Math.ceil(pmin / sp) * sp + sp * 0.5, n = 0; t < pmax && n < 80; t += sp, n++) {
+        let lo = 1e9, hi = -1e9;
+        for (let i = 0; i < loc.length; i++) {
+          const a = loc[i], b = loc[(i + 1) % loc.length];
+          if ((a[1] - t) * (b[1] - t) > 0 || a[1] === b[1]) continue;
+          const x = a[0] + (b[0] - a[0]) * (t - a[1]) / (b[1] - a[1]);
+          lo = Math.min(lo, x); hi = Math.max(hi, x);
+        }
+        if (hi - lo < sp * 0.3) continue;
+        const at = (x) => [c[0] + hd[0] * x + pd[0] * t, c[1] + hd[1] * x + pd[1] * t, c[2] + hd[2] * x + pd[2] * t];
+        out.marks.push({ f: cap, xyz: flat([at(lo), at(hi)]), closed: false, tone: 'mid', tint: null });
+      }
+      const ed = [];
+      for (const sg of segs) ed.push(sg[0], sg[1], cap, sg[2]);
+      out.edges = Int32Array.from([...out.edges, ...ed]);
+    }
+    return out;
   };
 
   // ---------------------------------------------------------------- placement
@@ -1047,18 +521,23 @@ function SolidKit(HL) {
   const SVGNS = 'http://www.w3.org/2000/svg';
   let styled = new WeakSet();
   const CSS = `
-[data-solid]{--hairline-plate:var(--background-color);--hairline-hi:var(--text-color);--hairline-edge:var(--text-muted);--hairline-mid:var(--border-color);--hairline-lo:var(--border-light,var(--border-color));aspect-ratio:var(--solid-aspect,8/5);width:100%;margin:0 auto;color:var(--text-color);touch-action:pan-y;outline:none;cursor:grab}
+[data-solid]{--line-plate:var(--background-color);--line-hi:var(--text-color);--line-edge:var(--text-muted);--line-mid:var(--border-color);--line-lo:var(--border-light,var(--border-color));aspect-ratio:var(--solid-aspect,8/5);width:100%;margin:0 auto;color:var(--text-color);touch-action:pan-y;outline:none;cursor:grab}
 [data-solid][data-pick]{cursor:pointer}[data-solid][data-drag]{cursor:grabbing}
-[data-solid]>svg{overflow:hidden}
-[data-solid] .s-dim path{stroke:color-mix(in srgb,var(--hl-lo) 55%,var(--hairline-plate))}[data-solid] .s-dim path.sil{stroke:color-mix(in srgb,var(--hl-mid) 50%,var(--hairline-plate))}
-[data-solid] .s-hi path.sil{stroke:var(--hl-hi)}[data-solid] .s-hi path.nf{stroke:var(--hl-edge)}
+[data-solid]>svg{overflow:hidden;display:block;width:100%;height:100%;user-select:none;-webkit-user-select:none}
+:where([data-solid]) path{fill:none;stroke-width:0.9px;stroke-linejoin:round;stroke-linecap:round}
+:where([data-solid]) path.sil{fill:var(--line-plate);stroke:var(--line-edge)}
+:where([data-solid]) path.nf{stroke:var(--line-edge)}:where([data-solid]) path.nf.lo{stroke:var(--line-lo)}:where([data-solid]) path.nf.mid{stroke:var(--line-mid)}
+[data-solid] .s-dim path{stroke:color-mix(in srgb,var(--line-lo) 55%,var(--line-plate))}[data-solid] .s-dim path.sil{stroke:color-mix(in srgb,var(--line-mid) 50%,var(--line-plate))}
+[data-solid] .s-hi path.sil{stroke:var(--line-hi)}[data-solid] .s-hi path.nf{stroke:var(--line-edge)}
 [data-solid] .s-pri path.sil{stroke:var(--primary-color)}[data-solid] .s-pri path.nf{stroke:var(--primary-accent-color,var(--primary-color))}
 [data-solid] .s-ok path.sil{stroke:var(--success-color)}[data-solid] .s-warn path.sil{stroke:var(--warning-color)}[data-solid] .s-err path.sil{stroke:var(--error-color)}
-[data-solid] path.mid{stroke:var(--hl-mid)}
+[data-solid] path.mid{stroke:var(--line-mid)}
 [data-solid] path.tint{stroke:none}
 [data-solid] .t-p1{fill:color-mix(in srgb,var(--primary-color) 16%,transparent)}[data-solid] .t-p2{fill:color-mix(in srgb,var(--primary-color) 34%,transparent)}[data-solid] .t-p3{fill:color-mix(in srgb,var(--primary-color) 58%,transparent)}
 [data-solid] .t-n1{fill:color-mix(in srgb,var(--secondary-color,var(--warning-color)) 16%,transparent)}[data-solid] .t-n2{fill:color-mix(in srgb,var(--secondary-color,var(--warning-color)) 34%,transparent)}[data-solid] .t-n3{fill:color-mix(in srgb,var(--secondary-color,var(--warning-color)) 58%,transparent)}
 [data-solid] .s-dim path.tint{opacity:.35}
+[data-solid] .t-cut{fill:color-mix(in srgb,var(--secondary-color,var(--warning-color)) 30%,transparent)}
+[data-solid] .s-inside path{fill:none;stroke:var(--line-lo);stroke-width:.8px;stroke-dasharray:3 3;opacity:.85;pointer-events:none}
 @media (prefers-reduced-motion:reduce){[data-solid] path{transition:none}}
 `;
   function styleOnce(doc) {
@@ -1075,7 +554,7 @@ function SolidKit(HL) {
     HL.inject(doc);
     styleOnce(doc);
     const bag = HL.disposer();
-    host.setAttribute('data-hairline', 'solid');
+    host.setAttribute('data-solidline', 'solid');
     host.setAttribute('data-solid', '');
     const addedTab = !host.hasAttribute('tabindex');
     if (addedTab) host.setAttribute('tabindex', '0');
@@ -1093,7 +572,7 @@ function SolidKit(HL) {
     cam.px = spring(0, { k: 90, c: 19, eps: 0.01 });
     cam.py = spring(0, { k: 90, c: 19, eps: 0.01 });
     cam.raw = { az: o.az ?? 24, el: o.el ?? 27 };
-    const EL = [4 * PI / 180, 88 * PI / 180];
+    const EL = [-88 * PI / 180, 88 * PI / 180];
     const camNow = (now) => {
       const az = cam.az.x, el = clamp(cam.el.x, EL[0], EL[1]), k = Math.sin(el), zf = Math.cos(el), c = Math.cos(az), s = Math.sin(az), S_ = tval(cam.scale, now) * cam.zoom.x;
       const T = [tval(cam.tx, now) + cam.px.x, tval(cam.ty, now) + cam.py.x, tval(cam.tz, now)];
@@ -1228,7 +707,7 @@ function SolidKit(HL) {
 
     // ---- camera control (after three.js OrbitControls: the camera turns about a target point, pans it, and zooms toward
     // the pointer; it moves on its own only when a figure asks for a glide: look, fit, focus)
-    const elDeg = [EL[0] * 180 / PI, EL[1] * 180 / PI];
+    const elDeg = [4, 88];
     const clampAz = (d) => (lim && lim.az ? clamp(d, lim.az[0], lim.az[1]) : d);
     const clampEl = (d) => (lim && lim.el ? clamp(d, lim.el[0], lim.el[1]) : clamp(d, elDeg[0], elDeg[1]));
     // a step toward a limit shrinks over the last few degrees, so the camera comes to rest at it and never springs back
@@ -1295,7 +774,7 @@ function SolidKit(HL) {
     sc.settle = () => {};
     /** Move the target by a number of viewBox pixels (a pan): the room follows the hand. */
     sc.pan = (dx, dy) => {
-      const ct = camTarget(), X = -dx / ct.S, Y = -dy / (ct.S * ct.k), lm = (lim && lim.pan) || 1e9, zone = lm * 0.3;
+      const ct = camTarget(), X = -dx / ct.S, Y = -dy / (ct.S * (ct.k < 0 ? -1 : 1) * Math.max(Math.abs(ct.k), 0.17)), lm = (lim && lim.pan) || 1e9, zone = lm * 0.3;
       if (!cam.handPan) cam.handPan = { x: cam.px.t, y: cam.py.t };
       const hand = cam.handPan;
       hand.x = soft(hand.x, ct.c * X + ct.s * Y, -lm, lm, zone);
@@ -1402,6 +881,20 @@ function SolidKit(HL) {
           if (!geom) { part.vis = false; return; }
         }
       }
+      if (sc.sect) {
+        const sct = sc.sect, N = sct.N;
+        const Nl = [W.R[0] * N[0] + W.R[3] * N[1] + W.R[6] * N[2], W.R[1] * N[0] + W.R[4] * N[1] + W.R[7] * N[2], W.R[2] * N[0] + W.R[5] * N[1] + W.R[8] * N[2]];
+        const dl = sct.d - dot(N, W.t);
+        let lo = 0, hi = 0;
+        for (let a = 0; a < 3; a++) { const x0 = Nl[a] * geom.min[a], x1 = Nl[a] * geom.max[a]; lo += Math.min(x0, x1); hi += Math.max(x0, x1); }
+        if (hi <= dl + 1e-6) { part.vis = false; return; }
+        if (lo < dl - 1e-6) {
+          const key = Nl.map((x) => x.toFixed(3)).join() + '|' + dl.toFixed(2) + '|' + sct.hatch;
+          if (!part.scache || part.scache.src !== geom || part.scache.key !== key) part.scache = { src: geom, key, geom: S.clip(geom, Nl, dl, { section: true, hatch: sct.hatch }) };
+          geom = part.scache.geom;
+          if (!geom) { part.vis = false; return; }
+        }
+      }
       part.vis = true;
       part.cur = geom;
       const A = [0, 0, 0, 0, 0, 0, 0, 0, 0], r0 = c.r0, r1 = c.r1, r2 = c.r2, R = W.R;
@@ -1444,6 +937,22 @@ function SolidKit(HL) {
         lx = bx2; ly = by2;
       }
       setD(part, 1, part.cr, cd);
+      if (sc.insideOn) {
+        let hb = '', hf = '';
+        for (let e = 0; e < ed.length; e += 4) {
+          const fa = fr[ed[e + 2]], fb = fr[ed[e + 3]];
+          if (fa && fb) continue;
+          const a = ed[e], b = ed[e + 1], seg = 'M' + rd(SX[a]) + ' ' + rd(SY[a]) + 'L' + rd(SX[b]) + ' ' + rd(SY[b]);
+          if (!fa && !fb) hb += seg; else hf += seg;
+        }
+        // the underside's outline, which no crease edge draws, when the solid hides it
+        for (let f = 0; f < nf; f++) {
+          if (fr[f] || fn[f * 3 + 2] > -0.99) continue;
+          const face = geom.faces[f];
+          for (let j = 0; j < face.length; j++) { const p = face[j], q = face[(j + 1) % face.length]; hb += 'M' + rd(SX[p]) + ' ' + rd(SY[p]) + 'L' + rd(SX[q]) + ' ' + rd(SY[q]); }
+        }
+        part.hd = [hb, hf];
+      }
       if (geom.marks.length && !part.clip) {
         let m1 = '', m2 = '';
         const tint = {};
@@ -1565,6 +1074,46 @@ function SolidKit(HL) {
       return out;
     }
 
+    // Edges hidden behind or inside parts, dashed on top of everything: a part's own back edges show through its outline and
+    // through the parts in front of it; its front edges only where a part in front covers them.
+    let inLayer = null, inSeq = 0;
+    const uid = 'sl' + Math.random().toString(36).slice(2, 7);
+    const drawInside = (all, rebuild) => {
+      const ord = all.filter((p) => p.sil);
+      if (!inLayer) inLayer = mk('g', { class: 's-inside' }, svg);
+      if (rebuild || !inLayer.firstChild) {
+        inLayer.replaceChildren();
+        let defs = mk('defs', {}, inLayer);
+        ord.forEach((p, i) => {
+          if (!p.in) p.in = {};
+          if (!p.sil.id) p.sil.id = uid + '-' + (inSeq++);
+          const later = ord.slice(i + 1), ref = (host_) => { for (const q of later) mk('use', { href: '#' + q.sil.id }, host_); };
+          const cf = mk('clipPath', { id: p.sil.id + 'f' }, defs), cb = mk('clipPath', { id: p.sil.id + 'b' }, defs);
+          ref(cf); ref(cb); mk('use', { href: '#' + p.sil.id }, cb);
+          const gf = mk('g', { 'clip-path': 'url(#' + p.sil.id + 'f)' }, inLayer), gb = mk('g', { 'clip-path': 'url(#' + p.sil.id + 'b)' }, inLayer);
+          p.in.pf = mk('path', { d: '' }, gf); p.in.pb = mk('path', { d: '' }, gb);
+        });
+      }
+      for (const p of ord) {
+        if (!p.in || !p.hd) continue;
+        if (p.in.df !== p.hd[1]) { p.in.df = p.hd[1]; p.in.pf.setAttribute('d', p.hd[1]); }
+        if (p.in.db !== p.hd[0]) { p.in.db = p.hd[0]; p.in.pb.setAttribute('d', p.hd[0]); }
+      }
+    };
+    sc.inside = (on) => {
+      on = !!on;
+      if (on === !!sc.insideOn) return;
+      sc.insideOn = on;
+      if (!on && inLayer) { inLayer.remove(); inLayer = null; for (const p of sc.parts) { p.in = null; p.hd = null; } }
+      order = [];
+      sc.dirty = true; sc.wake();
+    };
+    /** A section plane: the part of the figure where dot(p, N) >= d stays, in world units; {N, d, hatch} or null. */
+    sc.section = (plane) => {
+      sc.sect = plane ? { N: unit(plane.N), d: plane.d, hatch: plane.hatch || 4 } : null;
+      sc.dirty = true; sc.wake();
+    };
+
     let lastCam = '';
     sc.render = (now, force) => {
       cn = camNow(now);
@@ -1593,7 +1142,8 @@ function SolidKit(HL) {
       }
       const T1 = performance.now();
       // ground slabs (bg: a floor, a mat) lie under everything: drawn first, lowest first, never part of the sort
-      const ord = list.some((p) => p.bg) ? list.filter((p) => p.bg).sort((a, b) => a.obb.c[2] - b.obb.c[2]).concat(sortParts(list.filter((p) => !p.bg), cn.v)) : sortParts(list, cn.v);
+      const below = cn.k < 0, slabs = list.filter((p) => p.bg).sort((a, b) => (below ? b.obb.c[2] - a.obb.c[2] : a.obb.c[2] - b.obb.c[2]));
+      const ord = slabs.length ? (below ? sortParts(list.filter((p) => !p.bg), cn.v).concat(slabs) : slabs.concat(sortParts(list.filter((p) => !p.bg), cn.v))) : sortParts(list, cn.v);
       const T2 = performance.now();
       let same = ord.length === order.length;
       for (let i = 0; same && i < ord.length; i++) if (ord[i] !== order[i]) same = false;
@@ -1604,6 +1154,7 @@ function SolidKit(HL) {
         order = ord;
       }
       sc.order = ord;
+      if (sc.insideOn) drawInside(ord, !same);
       sc.dirty = false;
       const T3 = performance.now(), pr = sc.prof || (sc.prof = { draw: 0, sort: 0, dom: 0, n: 0 });
       pr.draw += T1 - T0; pr.sort += T2 - T1; pr.dom += T3 - T2; pr.n++;
@@ -1689,7 +1240,7 @@ function SolidKit(HL) {
       reg.unregister();
       bag.dispose();
       svg.remove();
-      host.removeAttribute('data-hairline'); host.removeAttribute('data-solid'); host.removeAttribute('data-pick'); host.removeAttribute('data-drag');
+      host.removeAttribute('data-solidline'); host.removeAttribute('data-solid'); host.removeAttribute('data-pick'); host.removeAttribute('data-drag');
       if (addedTab) host.removeAttribute('tabindex');
       host.style.removeProperty('--solid-aspect');
       host.style.removeProperty('touch-action');
@@ -1868,7 +1419,7 @@ function SolidKit(HL) {
 
 /*
  * SolidDiagrams(HL, S) -> { mount(host, data, on), KINDS, check(data) }
- *   HL is the Hairline kernel, S = SolidKit(HL). Plain script, no imports; evaluate it with
+ *   HL is the engine (SolidEngine), S = SolidKit(HL). Plain script, no imports; evaluate it with
  *   new Function(code + '\nreturn SolidDiagrams;')()(HL, S).
  *
  * data (state is one of design, ready, building, testing, waiting, done; every note is optional):
@@ -2089,7 +1640,7 @@ function SolidDiagrams(HL, S) {
     const out2 = items.map((it, i) => {
       const bk = block('b' + i, i, X(i), Y(i), 0, W, D, Hf, it.state);
       labels.push({ text: it.label, p: [X(i) + W / 2, Y(i) + D + 1, 0], item: i, align: 'below', prio: 0, capU: PX * 0.94 });
-      return { id: String(it.id), label: it.label, note: it.note, state: it.state, parts: bk.parts, box: bk.box };
+      return { id: String(it.id), label: it.label, note: it.note, state: it.state, parts: bk.parts, box: bk.box, apart: 10 + col[i] * 7 };
     });
     const x1 = (cols - 1) * PX + W + 10, y1 = gapY(rows - 1) + 10;
     const floor = { id: 'board', item: null, box: [-10, -8, -2.2, x1, y1, 0], r: 4, b: 0.6, marks: floorMarks, bg: true };
@@ -2122,7 +1673,7 @@ function SolidDiagrams(HL, S) {
       const y0 = nd.depth * TY + BY, z0 = zOf(nd.depth);
       const bk = block('n' + i, i, nd.x, y0, z0, W, D, Hf, nd.t.state);
       labels.push({ text: nd.t.label, p: [nd.x + W / 2, y0 + D + 1, z0], item: i, align: 'below', prio: 0, capU: PXT * 0.96 });
-      return { id: idOf('n', nd.t, i), label: nd.t.label, note: nd.t.note, state: nd.t.state, parts: bk.parts, box: bk.box };
+      return { id: idOf('n', nd.t, i), label: nd.t.label, note: nd.t.note, state: nd.t.state, parts: bk.parts, box: bk.box, apart: 12 + nd.depth * 9 };
     });
     nodes.forEach((nd, i) => {
       if (!nd.kids.length) return;
@@ -2153,7 +1704,7 @@ function SolidDiagrams(HL, S) {
       else marks.push({ face: '+z', pts: rect(5, 5, W - 5, D - 5), closed: true, tone: 'mid' });
       const part = { id: 'l' + i, item: i, box: [0, 0, z0, W, D, z0 + T], r: 3, b: 1.1, marks, tone: L.tone, free: true };
       labels.push({ text: it.label, p: [W + PL + 3, D / 2, z0 + T / 2], item: i, align: 'right', prio: 0, capPx: 170 });
-      return { id: idOf('l', it, i), label: it.label, note: it.note, state: it.state, parts: [part], box: [0, 0, z0, W, D, z0 + T], slide: [0, slide, 0] };
+      return { id: idOf('l', it, i), label: it.label, note: it.note, state: it.state, parts: [part], box: [0, 0, z0, W, D, z0 + T], slide: [0, slide, 0], apart: (n - 1 - i) * 9 + 6 };
     });
     const top = n * P;
     const post = (x0) => ({ id: 'post' + x0, item: null, box: [x0, 2, 0, x0 + PL, D - 2, top + 2], r: 1.5, b: 0.8, marks: [] });
@@ -2178,7 +1729,7 @@ function SolidDiagrams(HL, S) {
       const part = { id: 'c' + i, item: i, box: [x0, 0, 0, x0 + W, D, h], r: 2.5, b: Math.min(1, h / 2.4), marks: [{ face: '+z', pts: rect(x0 + 2.5, 2.5, x0 + W - 2.5, D - 2.5), tint: 'p1' }] };
       labels.push({ text: it.label, p: [x0 + W / 2, D + 1, 0], item: i, align: 'below', prio: 1, capU: PB * 0.98 });
       labels.push({ text: fmt(it.value), p: [x0 + W / 2, 0, h], item: i, align: 'above', prio: 0, capPx: 80, t: 'value' });
-      return { id: idOf('b', it, i), label: it.label, note: it.note, value: it.value, text: fmt(it.value) + unit, parts: [part], box: [x0, 0, 0, x0 + W, D, h] };
+      return { id: idOf('b', it, i), label: it.label, note: it.note, value: it.value, text: fmt(it.value) + unit, parts: [part], box: [x0, 0, 0, x0 + W, D, h], apart: 8 + i * 4 };
     });
     const step = niceStep(max), wallMarks = [];
     for (let v = step; v <= max * 1.001; v += step) {
@@ -2200,7 +1751,7 @@ function SolidDiagrams(HL, S) {
       const x0 = i * PT, bk = block('t' + i, i, x0, 0, RT, W, D, Hf, it.state);
       labels.push({ text: it.label, p: [x0 + W / 2, D + 1, RT], item: i, align: 'below', prio: 0, capU: PT * 1.5, dy: (i % 2) * 15 });
       if (it.when != null && it.when !== '') labels.push({ text: String(it.when), p: [x0 + W / 2, bk.back, bk.box[5]], item: i, align: 'above', prio: 1, capU: PT * 1.2, t: 'muted' });
-      return { id: idOf('t', it, i), label: it.label, note: it.note, state: it.state, when: it.when, parts: bk.parts, box: bk.box };
+      return { id: idOf('t', it, i), label: it.label, note: it.note, state: it.state, when: it.when, parts: bk.parts, box: bk.box, apart: 8 + i * 4 };
     });
     const x1 = (n - 1) * PT + W + 14;
     const rail = { id: 'rail', item: null, box: [-14, -6, 0, x1, D + 6, RT], r: 3, b: 0.8, marks: [{ face: '+z', pts: [[-8, D / 2], [x1 - 8, D / 2]], tone: 'lo' }], bg: true };
@@ -2217,11 +1768,11 @@ function SolidDiagrams(HL, S) {
     styleOnce(doc);
     const saved = { position: host.style.position };
     const setVar = (k, v) => host.style.setProperty(k, v);
-    setVar('--hairline-plate', 'var(--surface-color,var(--background-color))');
-    setVar('--hairline-hi', 'var(--text-color)');
-    setVar('--hairline-edge', 'color-mix(in srgb,var(--text-color) 80%,var(--surface-color,var(--background-color)))');
-    setVar('--hairline-mid', 'color-mix(in srgb,var(--text-color) 52%,var(--surface-color,var(--background-color)))');
-    setVar('--hairline-lo', 'color-mix(in srgb,var(--text-color) 34%,var(--surface-color,var(--background-color)))');
+    setVar('--line-plate', 'var(--surface-color,var(--background-color))');
+    setVar('--line-hi', 'var(--text-color)');
+    setVar('--line-edge', 'color-mix(in srgb,var(--text-color) 80%,var(--surface-color,var(--background-color)))');
+    setVar('--line-mid', 'color-mix(in srgb,var(--text-color) 52%,var(--surface-color,var(--background-color)))');
+    setVar('--line-lo', 'color-mix(in srgb,var(--text-color) 34%,var(--surface-color,var(--background-color)))');
     if (!host.style.position) host.style.position = 'relative';
     const over = doc.createElement('div');
     over.className = 'sd-over';
@@ -2229,6 +1780,12 @@ function SolidDiagrams(HL, S) {
 
     let D = data, key = JSON.stringify(data), plan, sc, input, ro, home0 = { az: 14, el: 40 };
     let sel = null, hov = null, camKeep = null;
+    const LIMITS = { az: [-52, 52], el: [20, 62] };
+    const VIEWS = { '3/4': null, Front: { az: 0, el: 10 }, Back: { az: 180, el: 10 }, Left: { az: -90, el: 10 }, Right: { az: 90, el: 10 }, Top: { az: 0, el: 88 }, Bottom: { az: 0, el: -88 } };
+    // what the person has asked for besides turning: kept across a rebuild of the drawing
+    const ctl = { view: '3/4', wide: false, inside: false, cut: { on: false, axis: 1, at: 0.5, flip: false }, apart: 0, spin: false };
+    const tell = () => on.state && on.state(snapshot());
+    const snapshot = () => ({ view: ctl.view, inside: ctl.inside, cut: { ...ctl.cut }, apart: ctl.apart, spin: ctl.spin, calm: !!reduced() });
     const live = [];
     const fill = () => host.hasAttribute('data-fill') || !!host.style.height;
     const size = () => {
@@ -2265,13 +1822,14 @@ function SolidDiagrams(HL, S) {
 
     function build() {
       plan = LAYOUTS[D.kind](D);
+      plan.lift = Math.max(0, ...plan.items.map((it) => it.apart || 0));
       const [w, h] = size();
       const b = plan.bounds, span = Math.max(b[3] - b[0], b[4] - b[1]);
       home0 = pickHome(b, w, h);
       const SNAPS = [home0, { az: -home0.az, el: home0.el }, { az: 45, el: 35.26 }, { az: -45, el: 35.26 }, { az: 20, el: 56 }];
       sc = S.scene(host, {
         w, h, az: camKeep ? camKeep.az : home0.az, el: camKeep ? camKeep.el : home0.el, scale: 1.4,
-        limits: { az: [-52, 52], el: [20, 62], zoom: [0.55, 6], pan: span * 0.7 },
+        limits: { az: LIMITS.az, el: LIMITS.el, zoom: [0.55, 6], pan: span * 0.7 },
         snap: SNAPS, snapWithin: 9, label: `${D.kind} diagram`,
       });
       const root = sc.node(null);
@@ -2308,16 +1866,19 @@ function SolidDiagrams(HL, S) {
       });
       fit(true);
       applySel();
+      restore();
       sc.render(clock());
     }
 
-    const framePts = () => {
-      const b = plan.bounds, e = plan.slideRight ? 0 : 0;
+    // the drawing's box with the parts as far apart as they are now
+    const roomPts = () => {
+      const b = plan.bounds.slice();
+      b[5] += plan.lift * ctl.apart;
       const pts = [];
-      for (const x of [b[0], b[3] + e]) for (const y of [b[1], b[4]]) for (const z of [b[2], b[5]]) pts.push([x, y, z]);
+      for (const x of [b[0], b[3]]) for (const y of [b[1], b[4]]) for (const z of [b[2], b[5]]) pts.push([x, y, z]);
       return pts;
     };
-    function fit(snap) { sc.fit(framePts(), clock(), { margin: w9(), dur: snap || reduced() ? 1 : 700, max: 5 }); }
+    function fit(snap) { sc.fit(roomPts(), clock(), { margin: w9(), dur: snap || reduced() ? 1 : 700, max: 5 }); }
     const w9 = () => (sc.w < 520 ? 0.9 : 0.86);
 
     // ---- tones
@@ -2358,6 +1919,66 @@ function SolidDiagrams(HL, S) {
     function home() { const now = clock(); home0 = pickHome(plan.bounds, sc.w, sc.h); sc.look({ az: home0.az, el: home0.el }, now, { dur: dur(700) }); fit(false); }
     const moved = () => { const c = sc.cam; return Math.abs(c.zoom.t - 1) > 1e-3 || Math.abs(c.px.t) > 1e-3 || Math.abs(c.py.t) > 1e-3 || Math.abs(c.raw.az - home0.az) > 0.5 || Math.abs(c.raw.el - home0.el) > 0.5; };
 
+    // ---- views, inside lines, cut, take apart and a slow turn
+    const widen = () => { if (ctl.wide) return; ctl.wide = true; sc.limits.az = null; sc.limits.el = [-88, 88]; };
+    const narrow = () => { if (!ctl.wide) return; ctl.wide = false; sc.limits.az = LIMITS.az; sc.limits.el = LIMITS.el; };
+    function setView(name) {
+      if (!(name in VIEWS)) return;
+      ctl.view = name;
+      const v = VIEWS[name];
+      if (!v) { narrow(); home(); } else {
+        widen();
+        const turns = Math.round((sc.cam.raw.az - v.az) / 360) * 360;
+        sc.look({ az: v.az + turns, el: v.el }, clock(), { dur: dur(700) });
+        fit(false);
+      }
+      tell();
+    }
+    function setInside(onNow) { ctl.inside = !!onNow; sc.inside(ctl.inside); tell(); }
+    function applyCut() {
+      const c = ctl.cut;
+      if (!c.on) { sc.section(null); return; }
+      const b = plan.bounds.slice(), k = c.axis;
+      b[5] += plan.lift * ctl.apart;
+      const lo = b[k], hi = b[k + 3], pad = (hi - lo) * 0.03, pos = lo - pad + (hi - lo + 2 * pad) * c.at, N = [0, 0, 0];
+      N[k] = c.flip ? 1 : -1;
+      sc.section({ N, d: c.flip ? pos : -pos, hatch: Math.max(b[3] - b[0], b[4] - b[1]) / 44 });
+    }
+    function setCut(next) {
+      Object.assign(ctl.cut, next);
+      applyCut(); tell();
+    }
+    function setApart(v, glide) {
+      ctl.apart = clamp(v, 0, 1);
+      const now = clock();
+      plan.items.forEach((it) => {
+        const z = (it.apart || 0) * ctl.apart;
+        if (glide) it.node.go('z', z, now, { dur: dur(850) }); else it.node.set('z', z);
+      });
+      applyCut(); if (glide) fit(false);
+      sc.wake(); tell();
+    }
+    const spinner = HL.register(host, (dt, now) => {
+      if (!ctl.spin || !sc) return false;
+      sc.look({ az: sc.cam.raw.az + 7 * dt }, now, true);
+      return true;
+    });
+    function setSpin(onNow) {
+      if (onNow && reduced()) onNow = false;
+      ctl.spin = !!onNow;
+      if (ctl.spin) { widen(); spinner.wake(); }
+      tell();
+    }
+    const grab = () => { if (ctl.spin) setSpin(false); };
+    for (const ev of ['pointerdown', 'wheel', 'keydown', 'touchstart']) host.addEventListener(ev, grab, { capture: true, passive: true });
+    function restore() {
+      if (ctl.wide) { ctl.wide = false; widen(); }
+      sc.inside(ctl.inside);
+      setApart(ctl.apart, false);
+      applyCut();
+      if (ctl.spin) spinner.wake();
+    }
+
     // ---- labels: projected from the scene, never overlapping, the farther one hidden
     function placeLabels() {
       if (!sc || !live.length) return;
@@ -2365,7 +1986,8 @@ function SolidDiagrams(HL, S) {
       const k = host.clientWidth && sc.w ? host.clientWidth / sc.w : 1;
       const rects = [], order = [];
       for (const l of live) {
-        l.skip = !!l.only && !(l.only.includes(sel) || l.only.includes(hov));
+        const gone = l.item != null && plan.items[l.item].parts.every((p) => !p.vis);
+        l.skip = gone || (cn.k < 0 && l.item !== sel && l.item !== hov) || (!!l.only && !(l.only.includes(sel) || l.only.includes(hov)));
         if (l.skip) { l.el.setAttribute('data-hide', ''); continue; }
         const it = l.item != null ? plan.items[l.item] : null;
         const nd = it && it.node ? it.node.cur : null;
@@ -2429,14 +2051,22 @@ function SolidDiagrams(HL, S) {
       },
       destroy() {
         ro.disconnect();
+        spinner.unregister();
+        for (const ev of ['pointerdown', 'wheel', 'keydown', 'touchstart']) host.removeEventListener(ev, grab, { capture: true });
         if (sc) sc.destroy();
         over.remove();
-        for (const v of ['--hairline-plate', '--hairline-hi', '--hairline-edge', '--hairline-mid', '--hairline-lo']) host.style.removeProperty(v);
+        for (const v of ['--line-plate', '--line-hi', '--line-edge', '--line-mid', '--line-lo']) host.style.removeProperty(v);
         host.style.position = saved.position;
         if (!host.getAttribute('style')) host.removeAttribute('style');
         sc = null; plan = null; live.length = 0;
       },
-      home, zoom(by) { sc.zoomAt(by, sc.w / 2, sc.h / 2); },
+      home() { ctl.view = '3/4'; narrow(); home(); tell(); },
+      zoom(by) { sc.zoomAt(by, sc.w / 2, sc.h / 2); },
+      controls: {
+        views: Object.keys(VIEWS), view: setView, inside: setInside, cut: setCut, apart: setApart, spin: setSpin,
+        // Take apart at a glide, or stepped by a slider (glide false)
+        state: snapshot,
+      },
       select,
       anchors() {
         return plan.items.map((it) => {
@@ -3341,6 +2971,6 @@ const SAMPLES={
  }
 };
 const q=new URLSearchParams(location.search);document.documentElement.dataset.v=q.get('v')||'blue';
-const HLx=HL,Sx=SolidKit(HL),SD=SolidDiagrams(HLx,Sx);window.__SD=SD;window.__picks=[];
+const HLx=SolidEngine,Sx=SolidKit(HLx),SD=SolidDiagrams(HLx,Sx);window.__SD=SD;window.__picks=[];
 window.__run=(name)=>{if(window.__d)window.__d.destroy();const d=SAMPLES[name];const f=SD.check(d);document.getElementById('bar').textContent=name+(f.length?' FAULTS: '+f.join('; '):'');if(f.length)return f;window.__d=SD.mount(document.getElementById('h'),d,{pick:p=>window.__picks.push(p),read:t=>{document.getElementById('bar').textContent=name+'  '+t}});return [];};
 window.__run(q.get('s')||'flow');</script>

@@ -1,7 +1,7 @@
 /*
- * solidline kit. Real 3D solids drawn as Hairline line art, with an orbit camera.
+ * solidline kit. Real 3D solids drawn as line art, with an orbit camera.
  *
- *   const S = SolidKit(HL)            HL is the Hairline kernel the page already loaded
+ *   const S = SolidKit(HL)            HL is the engine the page already loaded: SolidEngine (kit/engine.js)
  *
  * World: x right, y toward the viewer at azimuth 0, z up. A part is a convex solid; non-convex things are several parts.
  *
@@ -232,9 +232,13 @@ function SolidKit(HL) {
   };
   S.bounds = (g) => ({ min: g.min.slice(), max: g.max.slice() });
 
-  S.clip = (g, N, d) => {
+  /**
+   * The part of a convex geom where dot(p,N) >= d. With o.section the marks on the faces are cut too, the cut face is closed
+   * with a tint (class t-cut) and hatch lines every o.hatch units, and its outline is kept as edges.
+   */
+  S.clip = (g, N, d, o = {}) => {
     const P = (i) => [g.v[i * 3], g.v[i * 3 + 1], g.v[i * 3 + 2]];
-    const V = [], key = new Map(), F = [], faceMap = new Map(), cut = [];
+    const V = [], key = new Map(), F = [], faceMap = new Map(), cut = [], segs = [];
     const vid = (p) => {
       const k = Math.round(p[0] * 1e4) + ',' + Math.round(p[1] * 1e4) + ',' + Math.round(p[2] * 1e4);
       let i = key.get(k);
@@ -242,16 +246,16 @@ function SolidKit(HL) {
       return i;
     };
     g.faces.forEach((f, fi) => {
-      const poly = [];
+      const poly = [], hit = [];
       for (let j = 0; j < f.length; j++) {
         const a = P(f[j]), b = P(f[(j + 1) % f.length]), da = dot(a, N) - d, db = dot(b, N) - d;
         if (da >= 0) poly.push(a);
         if ((da >= 0) !== (db >= 0)) {
           const t = da / (da - db), p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-          poly.push(p); cut.push(p);
+          poly.push(p); cut.push(p); hit.push(p);
         }
       }
-      if (poly.length >= 3) { faceMap.set(fi, F.length); F.push(poly.map(vid)); }
+      if (poly.length >= 3) { faceMap.set(fi, F.length); if (hit.length === 2) segs.push([vid(hit[0]), vid(hit[1]), F.length]); F.push(poly.map(vid)); }
     });
     if (!F.length) return null;
     const E = [];
@@ -265,11 +269,76 @@ function SolidKit(HL) {
       if (db < 0) { const t = da / (da - db); q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
       E.push([vid(p), vid(q), fa, fb]);
     }
+    let cap = -1, ring = null;
     if (cut.length >= 3) {
       const ids = [...new Set(cut.map(vid))];
-      if (ids.length >= 3) F.push(ids);
+      if (ids.length >= 3) {
+        const c = [0, 0, 0];
+        for (const i of ids) for (let k = 0; k < 3; k++) c[k] += V[i][k] / ids.length;
+        const h = Math.abs(N[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], u = unit(cross(h, N)), w = cross(N, u);
+        const ang = (i) => { const r = [V[i][0] - c[0], V[i][1] - c[1], V[i][2] - c[2]]; return Math.atan2(dot(r, w), dot(r, u)); };
+        ids.sort((a, b) => ang(a) - ang(b));
+        cap = F.length; F.push(ids);
+        ring = { c, u, w, ids };
+      }
     }
-    return finish(V, F, E);
+    const out = finish(V, F, E);
+    if (!o.section) return out;
+    // the section: marks cut with the faces they lie on, the cut face's tint and hatch, and its outline
+    const side = (p) => dot(p, N) - d;
+    const mix = (a, b) => { const t = side(a) / (side(a) - side(b)); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; };
+    const flat = (pts) => Float64Array.from(pts.flat());
+    for (const m of g.marks) {
+      const nf = faceMap.get(m.f);
+      if (nf === undefined) continue;
+      const n = m.xyz.length / 3, pts = [];
+      for (let i = 0; i < n; i++) pts.push([m.xyz[i * 3], m.xyz[i * 3 + 1], m.xyz[i * 3 + 2]]);
+      if (m.closed) {
+        const poly = [];
+        for (let i = 0; i < n; i++) {
+          const a = pts[i], b = pts[(i + 1) % n], ia = side(a) >= 0, ib = side(b) >= 0;
+          if (ia) poly.push(a);
+          if (ia !== ib) poly.push(mix(a, b));
+        }
+        if (poly.length >= 3) out.marks.push({ ...m, f: nf, xyz: flat(poly) });
+      } else {
+        let run = null;
+        const flush = () => { if (run && run.length > 1) out.marks.push({ ...m, f: nf, xyz: flat(run) }); run = null; };
+        for (let i = 0; i < n; i++) {
+          const b = pts[i], ib = side(b) >= 0;
+          if (i === 0) { if (ib) run = [b]; continue; }
+          const a = pts[i - 1], ia = side(a) >= 0;
+          if (ia && ib) run.push(b);
+          else if (ia) { run.push(mix(a, b)); flush(); }
+          else if (ib) run = [mix(a, b), b];
+        }
+        flush();
+      }
+    }
+    if (ring) {
+      const { c, u, w, ids } = ring, poly = ids.map((i) => V[i]);
+      out.marks.push({ f: cap, xyz: flat(poly), closed: true, tone: 'lo', tint: 'cut' });
+      const hd = unit([u[0] + w[0], u[1] + w[1], u[2] + w[2]]), pd = cross(N, hd), sp = o.hatch || 4;
+      const loc = poly.map((p) => { const r = [p[0] - c[0], p[1] - c[1], p[2] - c[2]]; return [dot(r, hd), dot(r, pd)]; });
+      let pmin = 1e9, pmax = -1e9;
+      for (const q of loc) { pmin = Math.min(pmin, q[1]); pmax = Math.max(pmax, q[1]); }
+      for (let t = Math.ceil(pmin / sp) * sp + sp * 0.5, n = 0; t < pmax && n < 80; t += sp, n++) {
+        let lo = 1e9, hi = -1e9;
+        for (let i = 0; i < loc.length; i++) {
+          const a = loc[i], b = loc[(i + 1) % loc.length];
+          if ((a[1] - t) * (b[1] - t) > 0 || a[1] === b[1]) continue;
+          const x = a[0] + (b[0] - a[0]) * (t - a[1]) / (b[1] - a[1]);
+          lo = Math.min(lo, x); hi = Math.max(hi, x);
+        }
+        if (hi - lo < sp * 0.3) continue;
+        const at = (x) => [c[0] + hd[0] * x + pd[0] * t, c[1] + hd[1] * x + pd[1] * t, c[2] + hd[2] * x + pd[2] * t];
+        out.marks.push({ f: cap, xyz: flat([at(lo), at(hi)]), closed: false, tone: 'mid', tint: null });
+      }
+      const ed = [];
+      for (const sg of segs) ed.push(sg[0], sg[1], cap, sg[2]);
+      out.edges = Int32Array.from([...out.edges, ...ed]);
+    }
+    return out;
   };
 
   // ---------------------------------------------------------------- placement
@@ -308,18 +377,23 @@ function SolidKit(HL) {
   const SVGNS = 'http://www.w3.org/2000/svg';
   let styled = new WeakSet();
   const CSS = `
-[data-solid]{--hairline-plate:var(--background-color);--hairline-hi:var(--text-color);--hairline-edge:var(--text-muted);--hairline-mid:var(--border-color);--hairline-lo:var(--border-light,var(--border-color));aspect-ratio:var(--solid-aspect,8/5);width:100%;margin:0 auto;color:var(--text-color);touch-action:pan-y;outline:none;cursor:grab}
+[data-solid]{--line-plate:var(--background-color);--line-hi:var(--text-color);--line-edge:var(--text-muted);--line-mid:var(--border-color);--line-lo:var(--border-light,var(--border-color));aspect-ratio:var(--solid-aspect,8/5);width:100%;margin:0 auto;color:var(--text-color);touch-action:pan-y;outline:none;cursor:grab}
 [data-solid][data-pick]{cursor:pointer}[data-solid][data-drag]{cursor:grabbing}
-[data-solid]>svg{overflow:hidden}
-[data-solid] .s-dim path{stroke:color-mix(in srgb,var(--hl-lo) 55%,var(--hairline-plate))}[data-solid] .s-dim path.sil{stroke:color-mix(in srgb,var(--hl-mid) 50%,var(--hairline-plate))}
-[data-solid] .s-hi path.sil{stroke:var(--hl-hi)}[data-solid] .s-hi path.nf{stroke:var(--hl-edge)}
+[data-solid]>svg{overflow:hidden;display:block;width:100%;height:100%;user-select:none;-webkit-user-select:none}
+:where([data-solid]) path{fill:none;stroke-width:0.9px;stroke-linejoin:round;stroke-linecap:round}
+:where([data-solid]) path.sil{fill:var(--line-plate);stroke:var(--line-edge)}
+:where([data-solid]) path.nf{stroke:var(--line-edge)}:where([data-solid]) path.nf.lo{stroke:var(--line-lo)}:where([data-solid]) path.nf.mid{stroke:var(--line-mid)}
+[data-solid] .s-dim path{stroke:color-mix(in srgb,var(--line-lo) 55%,var(--line-plate))}[data-solid] .s-dim path.sil{stroke:color-mix(in srgb,var(--line-mid) 50%,var(--line-plate))}
+[data-solid] .s-hi path.sil{stroke:var(--line-hi)}[data-solid] .s-hi path.nf{stroke:var(--line-edge)}
 [data-solid] .s-pri path.sil{stroke:var(--primary-color)}[data-solid] .s-pri path.nf{stroke:var(--primary-accent-color,var(--primary-color))}
 [data-solid] .s-ok path.sil{stroke:var(--success-color)}[data-solid] .s-warn path.sil{stroke:var(--warning-color)}[data-solid] .s-err path.sil{stroke:var(--error-color)}
-[data-solid] path.mid{stroke:var(--hl-mid)}
+[data-solid] path.mid{stroke:var(--line-mid)}
 [data-solid] path.tint{stroke:none}
 [data-solid] .t-p1{fill:color-mix(in srgb,var(--primary-color) 16%,transparent)}[data-solid] .t-p2{fill:color-mix(in srgb,var(--primary-color) 34%,transparent)}[data-solid] .t-p3{fill:color-mix(in srgb,var(--primary-color) 58%,transparent)}
 [data-solid] .t-n1{fill:color-mix(in srgb,var(--secondary-color,var(--warning-color)) 16%,transparent)}[data-solid] .t-n2{fill:color-mix(in srgb,var(--secondary-color,var(--warning-color)) 34%,transparent)}[data-solid] .t-n3{fill:color-mix(in srgb,var(--secondary-color,var(--warning-color)) 58%,transparent)}
 [data-solid] .s-dim path.tint{opacity:.35}
+[data-solid] .t-cut{fill:color-mix(in srgb,var(--secondary-color,var(--warning-color)) 30%,transparent)}
+[data-solid] .s-inside path{fill:none;stroke:var(--line-lo);stroke-width:.8px;stroke-dasharray:3 3;opacity:.85;pointer-events:none}
 @media (prefers-reduced-motion:reduce){[data-solid] path{transition:none}}
 `;
   function styleOnce(doc) {
@@ -336,7 +410,7 @@ function SolidKit(HL) {
     HL.inject(doc);
     styleOnce(doc);
     const bag = HL.disposer();
-    host.setAttribute('data-hairline', 'solid');
+    host.setAttribute('data-solidline', 'solid');
     host.setAttribute('data-solid', '');
     const addedTab = !host.hasAttribute('tabindex');
     if (addedTab) host.setAttribute('tabindex', '0');
@@ -354,7 +428,7 @@ function SolidKit(HL) {
     cam.px = spring(0, { k: 90, c: 19, eps: 0.01 });
     cam.py = spring(0, { k: 90, c: 19, eps: 0.01 });
     cam.raw = { az: o.az ?? 24, el: o.el ?? 27 };
-    const EL = [4 * PI / 180, 88 * PI / 180];
+    const EL = [-88 * PI / 180, 88 * PI / 180];
     const camNow = (now) => {
       const az = cam.az.x, el = clamp(cam.el.x, EL[0], EL[1]), k = Math.sin(el), zf = Math.cos(el), c = Math.cos(az), s = Math.sin(az), S_ = tval(cam.scale, now) * cam.zoom.x;
       const T = [tval(cam.tx, now) + cam.px.x, tval(cam.ty, now) + cam.py.x, tval(cam.tz, now)];
@@ -489,7 +563,7 @@ function SolidKit(HL) {
 
     // ---- camera control (after three.js OrbitControls: the camera turns about a target point, pans it, and zooms toward
     // the pointer; it moves on its own only when a figure asks for a glide: look, fit, focus)
-    const elDeg = [EL[0] * 180 / PI, EL[1] * 180 / PI];
+    const elDeg = [4, 88];
     const clampAz = (d) => (lim && lim.az ? clamp(d, lim.az[0], lim.az[1]) : d);
     const clampEl = (d) => (lim && lim.el ? clamp(d, lim.el[0], lim.el[1]) : clamp(d, elDeg[0], elDeg[1]));
     // a step toward a limit shrinks over the last few degrees, so the camera comes to rest at it and never springs back
@@ -556,7 +630,7 @@ function SolidKit(HL) {
     sc.settle = () => {};
     /** Move the target by a number of viewBox pixels (a pan): the room follows the hand. */
     sc.pan = (dx, dy) => {
-      const ct = camTarget(), X = -dx / ct.S, Y = -dy / (ct.S * ct.k), lm = (lim && lim.pan) || 1e9, zone = lm * 0.3;
+      const ct = camTarget(), X = -dx / ct.S, Y = -dy / (ct.S * (ct.k < 0 ? -1 : 1) * Math.max(Math.abs(ct.k), 0.17)), lm = (lim && lim.pan) || 1e9, zone = lm * 0.3;
       if (!cam.handPan) cam.handPan = { x: cam.px.t, y: cam.py.t };
       const hand = cam.handPan;
       hand.x = soft(hand.x, ct.c * X + ct.s * Y, -lm, lm, zone);
@@ -663,6 +737,20 @@ function SolidKit(HL) {
           if (!geom) { part.vis = false; return; }
         }
       }
+      if (sc.sect) {
+        const sct = sc.sect, N = sct.N;
+        const Nl = [W.R[0] * N[0] + W.R[3] * N[1] + W.R[6] * N[2], W.R[1] * N[0] + W.R[4] * N[1] + W.R[7] * N[2], W.R[2] * N[0] + W.R[5] * N[1] + W.R[8] * N[2]];
+        const dl = sct.d - dot(N, W.t);
+        let lo = 0, hi = 0;
+        for (let a = 0; a < 3; a++) { const x0 = Nl[a] * geom.min[a], x1 = Nl[a] * geom.max[a]; lo += Math.min(x0, x1); hi += Math.max(x0, x1); }
+        if (hi <= dl + 1e-6) { part.vis = false; return; }
+        if (lo < dl - 1e-6) {
+          const key = Nl.map((x) => x.toFixed(3)).join() + '|' + dl.toFixed(2) + '|' + sct.hatch;
+          if (!part.scache || part.scache.src !== geom || part.scache.key !== key) part.scache = { src: geom, key, geom: S.clip(geom, Nl, dl, { section: true, hatch: sct.hatch }) };
+          geom = part.scache.geom;
+          if (!geom) { part.vis = false; return; }
+        }
+      }
       part.vis = true;
       part.cur = geom;
       const A = [0, 0, 0, 0, 0, 0, 0, 0, 0], r0 = c.r0, r1 = c.r1, r2 = c.r2, R = W.R;
@@ -705,6 +793,22 @@ function SolidKit(HL) {
         lx = bx2; ly = by2;
       }
       setD(part, 1, part.cr, cd);
+      if (sc.insideOn) {
+        let hb = '', hf = '';
+        for (let e = 0; e < ed.length; e += 4) {
+          const fa = fr[ed[e + 2]], fb = fr[ed[e + 3]];
+          if (fa && fb) continue;
+          const a = ed[e], b = ed[e + 1], seg = 'M' + rd(SX[a]) + ' ' + rd(SY[a]) + 'L' + rd(SX[b]) + ' ' + rd(SY[b]);
+          if (!fa && !fb) hb += seg; else hf += seg;
+        }
+        // the underside's outline, which no crease edge draws, when the solid hides it
+        for (let f = 0; f < nf; f++) {
+          if (fr[f] || fn[f * 3 + 2] > -0.99) continue;
+          const face = geom.faces[f];
+          for (let j = 0; j < face.length; j++) { const p = face[j], q = face[(j + 1) % face.length]; hb += 'M' + rd(SX[p]) + ' ' + rd(SY[p]) + 'L' + rd(SX[q]) + ' ' + rd(SY[q]); }
+        }
+        part.hd = [hb, hf];
+      }
       if (geom.marks.length && !part.clip) {
         let m1 = '', m2 = '';
         const tint = {};
@@ -826,6 +930,46 @@ function SolidKit(HL) {
       return out;
     }
 
+    // Edges hidden behind or inside parts, dashed on top of everything: a part's own back edges show through its outline and
+    // through the parts in front of it; its front edges only where a part in front covers them.
+    let inLayer = null, inSeq = 0;
+    const uid = 'sl' + Math.random().toString(36).slice(2, 7);
+    const drawInside = (all, rebuild) => {
+      const ord = all.filter((p) => p.sil);
+      if (!inLayer) inLayer = mk('g', { class: 's-inside' }, svg);
+      if (rebuild || !inLayer.firstChild) {
+        inLayer.replaceChildren();
+        let defs = mk('defs', {}, inLayer);
+        ord.forEach((p, i) => {
+          if (!p.in) p.in = {};
+          if (!p.sil.id) p.sil.id = uid + '-' + (inSeq++);
+          const later = ord.slice(i + 1), ref = (host_) => { for (const q of later) mk('use', { href: '#' + q.sil.id }, host_); };
+          const cf = mk('clipPath', { id: p.sil.id + 'f' }, defs), cb = mk('clipPath', { id: p.sil.id + 'b' }, defs);
+          ref(cf); ref(cb); mk('use', { href: '#' + p.sil.id }, cb);
+          const gf = mk('g', { 'clip-path': 'url(#' + p.sil.id + 'f)' }, inLayer), gb = mk('g', { 'clip-path': 'url(#' + p.sil.id + 'b)' }, inLayer);
+          p.in.pf = mk('path', { d: '' }, gf); p.in.pb = mk('path', { d: '' }, gb);
+        });
+      }
+      for (const p of ord) {
+        if (!p.in || !p.hd) continue;
+        if (p.in.df !== p.hd[1]) { p.in.df = p.hd[1]; p.in.pf.setAttribute('d', p.hd[1]); }
+        if (p.in.db !== p.hd[0]) { p.in.db = p.hd[0]; p.in.pb.setAttribute('d', p.hd[0]); }
+      }
+    };
+    sc.inside = (on) => {
+      on = !!on;
+      if (on === !!sc.insideOn) return;
+      sc.insideOn = on;
+      if (!on && inLayer) { inLayer.remove(); inLayer = null; for (const p of sc.parts) { p.in = null; p.hd = null; } }
+      order = [];
+      sc.dirty = true; sc.wake();
+    };
+    /** A section plane: the part of the figure where dot(p, N) >= d stays, in world units; {N, d, hatch} or null. */
+    sc.section = (plane) => {
+      sc.sect = plane ? { N: unit(plane.N), d: plane.d, hatch: plane.hatch || 4 } : null;
+      sc.dirty = true; sc.wake();
+    };
+
     let lastCam = '';
     sc.render = (now, force) => {
       cn = camNow(now);
@@ -854,7 +998,8 @@ function SolidKit(HL) {
       }
       const T1 = performance.now();
       // ground slabs (bg: a floor, a mat) lie under everything: drawn first, lowest first, never part of the sort
-      const ord = list.some((p) => p.bg) ? list.filter((p) => p.bg).sort((a, b) => a.obb.c[2] - b.obb.c[2]).concat(sortParts(list.filter((p) => !p.bg), cn.v)) : sortParts(list, cn.v);
+      const below = cn.k < 0, slabs = list.filter((p) => p.bg).sort((a, b) => (below ? b.obb.c[2] - a.obb.c[2] : a.obb.c[2] - b.obb.c[2]));
+      const ord = slabs.length ? (below ? sortParts(list.filter((p) => !p.bg), cn.v).concat(slabs) : slabs.concat(sortParts(list.filter((p) => !p.bg), cn.v))) : sortParts(list, cn.v);
       const T2 = performance.now();
       let same = ord.length === order.length;
       for (let i = 0; same && i < ord.length; i++) if (ord[i] !== order[i]) same = false;
@@ -865,6 +1010,7 @@ function SolidKit(HL) {
         order = ord;
       }
       sc.order = ord;
+      if (sc.insideOn) drawInside(ord, !same);
       sc.dirty = false;
       const T3 = performance.now(), pr = sc.prof || (sc.prof = { draw: 0, sort: 0, dom: 0, n: 0 });
       pr.draw += T1 - T0; pr.sort += T2 - T1; pr.dom += T3 - T2; pr.n++;
@@ -950,7 +1096,7 @@ function SolidKit(HL) {
       reg.unregister();
       bag.dispose();
       svg.remove();
-      host.removeAttribute('data-hairline'); host.removeAttribute('data-solid'); host.removeAttribute('data-pick'); host.removeAttribute('data-drag');
+      host.removeAttribute('data-solidline'); host.removeAttribute('data-solid'); host.removeAttribute('data-pick'); host.removeAttribute('data-drag');
       if (addedTab) host.removeAttribute('tabindex');
       host.style.removeProperty('--solid-aspect');
       host.style.removeProperty('touch-action');

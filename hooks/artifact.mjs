@@ -7,7 +7,7 @@ import { fontLinks, themeCss } from './themes.mjs'
 const inScript = value => JSON.stringify(value).replace(/</g, '\\u003c')
 
 /** What draws a diagram in solid lines, in the order it must load: these files of live/window. */
-export const SOLID = ['solid/hairline-kernel.js', 'solid/solid.js', 'solid-diagrams.js', 'solid-frame.js']
+export const SOLID = ['solid/engine.js', 'solid/solid.js', 'solid-diagrams.js', 'solid-frame.js']
 
 /** The whole page: the planner's styles and script, and the empty page a drawing is put into. */
 export const artifactPage = (css, js, solid = '') => `<!DOCTYPE html>

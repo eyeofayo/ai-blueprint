@@ -4,7 +4,7 @@
   var flat = document.getElementById('sc-d'), notes = document.getElementById('sc-n'), from = flat.querySelector('script.sc-solid');
   var tell = function (now, why, many) { parent.postMessage({ solid: now, why: why || '', many: many || 0 }, '*'); };
   if (!from) return;
-  var data, kit = SolidDiagrams(HL, SolidKit(HL));
+  var data, kit = SolidDiagrams(SolidEngine, SolidKit(SolidEngine));
   try { data = JSON.parse(from.textContent); } catch (no) { return tell('no', 'its data could not be read'); }
   // Words changed in the flat drawing are changed here too.
   var words = (JSON.parse(document.getElementById('sc-e').textContent || '{}').words) || [];
@@ -18,14 +18,86 @@
   var faults = kit.check(data);
   if (faults.length) return tell('no', faults[0]);
 
-  var room = document.createElement('div'), host = document.createElement('div'), tools = document.createElement('div'), said = document.createElement('div'), drawn = null;
-  room.className = 'sc-room'; host.className = 'sc-host'; tools.className = 'sc-tools'; said.className = 'sc-said';
-  room.append(host, tools, said);
-  [['home', 'Whole diagram', function () { drawn.home(); }], ['plus', 'Closer', function () { drawn.zoom(1.3); }], ['minus', 'Farther', function () { drawn.zoom(1 / 1.3); }]].forEach(function (one) {
-    var b = document.createElement('button'), i = document.createElement('i');
-    i.className = 'ti ti-' + one[0]; b.title = one[1]; b.setAttribute('aria-label', one[1]); b.onclick = one[2]; b.append(i); tools.append(b);
-  });
-  var HOW = 'Drag to move, right drag or Shift to turn, wheel to zoom. Press a part to read it.';
+  var el = function (tag, attrs, kids) {
+    var n = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (k === 'text') n.textContent = attrs[k]; else if (k === 'html') n.innerHTML = attrs[k]; else n.setAttribute(k, attrs[k]); });
+    (kids || []).forEach(function (c) { n.append(c); });
+    return n;
+  };
+  var svg = function (paths) { return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>'; };
+  var CUBE = '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/>', EDGES = '<path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>';
+  var ICON = {
+    views: svg(CUBE + EDGES),
+    inside: svg(CUBE + '<path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" stroke-dasharray="2 2.2"/>'),
+    cut: svg('<path d="M5 8l7-4 7 4v8l-7 4-7-4z"/><path d="M3 12.5l9-4 9 4-9 4z" fill="currentColor" fill-opacity=".28"/>'),
+    apart: svg('<path d="M4 7l8-4 8 4-8 4z"/><path d="M4 12l8 4 8-4"/><path d="M4 17l8 4 8-4"/>'),
+    turn: svg('<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>'),
+    more: svg('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>')
+  };
+
+  var room = el('div', { class: 'sc-room' }), host = el('div', { class: 'sc-host' }), tools = el('div', { class: 'sc-tools' }), panel = el('div', { class: 'sc-panel', hidden: '' }), said = el('div', { class: 'sc-said' });
+  room.append(host, tools, panel, said);
+  var drawn = null, high = 560, open = '', last = {};
+  var button = function (name, title, run, parent) {
+    var b = el('button', { type: 'button', title: title, 'aria-label': title, html: name.charAt(0) === '<' ? name : '<i class="ti ti-' + name + '"></i>' });
+    b.onclick = run; (parent || tools).append(b); return b;
+  };
+  var chip = function (text, run, parent) { var b = el('button', { type: 'button', class: 'sc-chip', text: text, 'aria-pressed': 'false' }); b.onclick = run; parent.append(b); return b; };
+  var c = function () { return drawn && drawn.controls; };
+
+  button('home', 'Whole diagram', function () { drawn.home(); });
+  button('plus', 'Closer', function () { drawn.zoom(1.3); });
+  button('minus', 'Farther', function () { drawn.zoom(1 / 1.3); });
+  var bViews = button(ICON.views, 'Views', function () { toggle('views'); });
+  var bApart = button(ICON.apart, 'Take apart', function () { c().apart(last.apart > 0.5 ? 0 : 1, true); });
+  var bMore = button(ICON.more, 'More', function () { toggle('more'); });
+  [bViews, bApart, bMore].forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+  bViews.setAttribute('aria-expanded', 'false'); bMore.setAttribute('aria-expanded', 'false');
+
+  // The panel sits under the drawing, never over it.
+  var viewsBox = el('div', { class: 'sc-row', role: 'group', 'aria-label': 'Views' }), moreBox = el('div', { class: 'sc-more' });
+  var viewChips = {};
+  ['3/4', 'Front', 'Back', 'Left', 'Right', 'Top', 'Bottom'].forEach(function (name) { viewChips[name] = chip(name, function () { c().view(name); }, viewsBox); });
+  var turnRow = el('div', { class: 'sc-row' }), cTurn = chip('Turn', function () { c().spin(!last.spin); }, turnRow), cInside = chip('Inside lines', function () { c().inside(!last.inside); }, turnRow), cCut = chip('Cut', function () { c().cut({ on: !(last.cut && last.cut.on) }); }, turnRow);
+  cTurn.title = 'Turn slowly; it stops when you take hold'; cInside.title = 'Inside lines: edges behind or inside parts, dashed'; cCut.title = 'Cut: a plane through the diagram';
+  var cutRow = el('div', { class: 'sc-row sc-cutrow' }), axes = {};
+  ['X', 'Y', 'Z'].forEach(function (a, i) { axes[i] = chip(a, function () { c().cut({ axis: i, on: true }); }, cutRow); axes[i].setAttribute('aria-label', 'Cut across ' + a); });
+  var cutAt = el('input', { type: 'range', min: '0', max: '1000', value: '500', 'aria-label': 'Where the cut is' });
+  cutAt.oninput = function () { c().cut({ at: Number(cutAt.value) / 1000, on: true }); };
+  var cFlip = chip('Flip', function () { c().cut({ flip: !(last.cut && last.cut.flip) }); }, cutRow);
+  cutRow.insertBefore(cutAt, cFlip);
+  var apartRow = el('div', { class: 'sc-row sc-apartrow' }), apartAt = el('input', { type: 'range', min: '0', max: '1000', value: '0', 'aria-label': 'How far apart' });
+  apartAt.oninput = function () { c().apart(Number(apartAt.value) / 1000, false); };
+  apartAt.onchange = function () { c().apart(Number(apartAt.value) / 1000, true); };
+  apartRow.append(el('span', { class: 'sc-lab', text: 'Apart' }), apartAt);
+  moreBox.append(turnRow, cutRow, apartRow);
+
+  var settle = function () {
+    var h = open ? Math.ceil(panel.getBoundingClientRect().height) : 0;
+    host.style.height = Math.max(240, high - h) + 'px';
+  };
+  var toggle = function (what) {
+    open = open === what ? '' : what;
+    panel.hidden = !open;
+    panel.replaceChildren(open === 'views' ? viewsBox : open === 'more' ? moreBox : '');
+    bViews.setAttribute('aria-expanded', String(open === 'views')); bMore.setAttribute('aria-expanded', String(open === 'more'));
+    bViews.setAttribute('aria-pressed', String(open === 'views')); bMore.setAttribute('aria-pressed', String(open === 'more'));
+    settle();
+  };
+  var sync = function (st) {
+    last = st;
+    Object.keys(viewChips).forEach(function (k) { viewChips[k].setAttribute('aria-pressed', String(st.view === k)); });
+    cTurn.setAttribute('aria-pressed', String(st.spin)); cInside.setAttribute('aria-pressed', String(st.inside)); cCut.setAttribute('aria-pressed', String(st.cut.on));
+    cTurn.disabled = st.calm; if (st.calm) cTurn.title = 'Turning slowly is off while your system asks for less motion';
+    [0, 1, 2].forEach(function (i) { axes[i].setAttribute('aria-pressed', String(st.cut.on && st.cut.axis === i)); });
+    cFlip.setAttribute('aria-pressed', String(st.cut.on && st.cut.flip));
+    cutRow.hidden = !st.cut.on;
+    bApart.setAttribute('aria-pressed', String(st.apart > 0.5));
+    if (document.activeElement !== apartAt) apartAt.value = String(Math.round(st.apart * 1000));
+    if (open) settle();
+  };
+
+  var HOW = 'Drag to move, right drag or Shift to turn, wheel to zoom. Press a part to read it. Views, Take apart, Cut and the rest are in the row above.';
   var show = function (one) {
     said.replaceChildren();
     if (!one) { said.textContent = HOW; return; }
@@ -33,11 +105,12 @@
     if (one.state) said.append(' ' + one.state.charAt(0).toUpperCase() + one.state.slice(1) + '.');
     if (one.note) said.append(' ' + one.note);
   };
-  var turn = function (on, high) {
-    if (high) host.style.height = Math.max(320, Math.min(1400, Number(high) || 0)) + 'px';
+  var turn = function (on, tall) {
+    if (tall) high = Math.max(320, Math.min(1400, Number(tall) || 0));
     flat.style.display = notes.style.display = on ? 'none' : '';
-    if (on && !drawn) { document.body.insertBefore(room, flat); show(null); drawn = kit.mount(host, data, { pick: show, read: function () {} }); }
-    if (!on && drawn) { drawn.destroy(); drawn = null; host.replaceChildren(); room.remove(); }
+    if (on && !drawn) { document.body.insertBefore(room, flat); show(null); settle(); drawn = kit.mount(host, data, { pick: show, read: function () {}, state: sync }); sync(drawn.controls.state()); }
+    if (!on && drawn) { drawn.destroy(); drawn = null; host.replaceChildren(); room.remove(); open = ''; panel.hidden = true; }
+    if (on && drawn) settle();
     tell(on ? 'on' : 'off');
   };
   addEventListener('message', function (e) { if (e.source === parent && e.data && 'solid' in e.data) turn(!!e.data.solid, e.data.high); });

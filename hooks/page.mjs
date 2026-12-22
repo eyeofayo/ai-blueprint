@@ -15,6 +15,11 @@ const EDITOR = `.sc-note{position:absolute;z-index:3;max-width:320px;padding:6px
 .sc-bar2{position:absolute;left:0;top:-36px;display:flex;pointer-events:auto;white-space:nowrap}
 .sc-bar2 button{height:30px;margin:0 0 0 -1px;padding:0 10px;border:1px solid var(--fill-accent);border-radius:0;background:var(--surface-1);color:var(--text-accent);font:500 13px/1 var(--font-sans)}.sc-bar2 button:first-child{border-radius:0 0 0 10px}.sc-bar2 button:last-child{border-radius:0}.sc-bar2 button:hover{background:var(--bg-accent)}
 .sc-host{position:relative;height:560px}.sc-tools{position:absolute;right:16px;top:12px;z-index:6;display:flex}.sc-tools button{width:32px;height:32px;margin-left:-1px;padding:0;background:var(--surface-1)}.sc-tools button:hover{background:var(--surface-2)}.sc-said{min-height:44px;padding:8px 0;border-top:1px solid var(--border);color:var(--text-secondary);font:14px/1.5 var(--font-sans)}.sc-said b{font-weight:600;color:var(--text-primary)}
+.sc-tools button svg{display:block;margin:auto}.sc-tools button[aria-pressed=true],.sc-chip[aria-pressed=true]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--fill-accent)}
+.sc-panel{display:flex;flex-direction:column;gap:8px;padding:8px 0;border-top:1px solid var(--border)}.sc-panel[hidden],.sc-panel [hidden]{display:none!important}.sc-more{display:flex;flex-direction:column;gap:8px}
+.sc-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.sc-chip{height:30px;padding:0 12px;background:var(--surface-1);font-size:13px}.sc-chip:hover{background:var(--surface-2)}.sc-chip:disabled{opacity:.5;cursor:default}
+.sc-cutrow input[type=range],.sc-apartrow input[type=range]{flex:1 1 120px;min-width:96px;max-width:320px;accent-color:var(--fill-accent)}.sc-lab{min-width:44px;color:var(--text-secondary);font:13px var(--font-sans)}
+.sc-tools button:focus-visible,.sc-chip:focus-visible,.sc-panel input:focus-visible{outline:2px solid var(--fill-accent);outline-offset:2px}
 .sc-type{position:absolute;z-index:5;box-sizing:border-box;margin:0;padding:4px 6px;border:2px solid var(--fill-accent);border-radius:0;background:var(--surface-1);color:var(--text-primary);resize:none;overflow:hidden;outline:none}`
 
 export const escaped = text => String(text).replace(/[&<>"]/g, mark => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[mark] ?? mark)

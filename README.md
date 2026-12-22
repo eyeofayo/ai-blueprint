@@ -41,6 +41,6 @@ It needs Node.js 18 or newer. Asking Claude to change the words of a diagram als
 
 Scaffolding Blueprint is drawn with Scaffolding Components, the skill that has Claude explain with cards, flows, charts and boards instead of walls of text, and it wears one theme, Blueprint, by day and by night, from [Scaffolding](https://scaffolding.one), the app template by Eccco. The other themes are there. Use the two together: the skill draws in the chat, Scaffolding Blueprint keeps what it drew.
 
-The solid drawings are made with Solidline, on the Hairline kernel by Lucas Marques (MIT, `live/window/solid/HAIRLINE-LICENSE`).
+The solid drawings are made with Solidline (`live/window/solid/`, the same files as the skill), on its own small engine. A solid diagram has the full viewer's controls in a quiet row of icon buttons: set views (3/4, front, back, left, right, top, bottom), take apart, and behind the More button a slow turn, inside lines (edges hidden behind or inside parts, dashed), and a cut through X, Y or Z with a slider and Flip, its cut faces tinted and hatched.
 
 CC BY-NC 4.0 with the additional permission in LICENSE.
