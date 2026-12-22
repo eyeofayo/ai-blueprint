@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, McpToolResult, Register } from 'claude-code'
 
 import type { Board, Drawing, Edits, Ticket, Word } from '../types'
-import { SOLID, artifactPage, docsOf, drawingDoc, hashOf, listedDocs, places, takeBack, writesFor } from './artifact.mjs'
+import { SOLID, artifactPage, docsOf, drawingDoc, hashOf, isOlder, listedDocs, places, takeBack, writesFor } from './artifact.mjs'
 import type { Doc, Listed } from './artifact.d.mts'
 import { boardText, changeBoard, readBoard } from './board.mjs'
 import { drawingPage, nameOf, readEdits, shownOf, withEdits } from './page.mjs'
@@ -124,7 +124,7 @@ const move = async ($: EngineInterface, id: string, from: 'items' | 'deleted', a
 // The planner itself is a private Claude artifact. Its storage holds a copy of the plan, the tickets and the drawings: the
 // mod sends what changed after every change here, and takes back what was ticked or added there.
 const SERVER = 'claude-artifacts'
-type Synced = { slug: string; url: string; page: string; sent: Record<string, [string, number]> }
+type Synced = { slug: string; url: string; page: string; by?: string; sent: Record<string, [string, number]> }
 const textOf = (ran: McpToolResult) => ran.content.map(one => (one as { text?: string }).text ?? '').join('\n')
 const ask = async ($: EngineInterface, tool: string, args: Record<string, unknown>) => {
   const ran = await $.mcp.call(SERVER, tool, args)
@@ -146,16 +146,19 @@ const pageNow = async ($: EngineInterface) => {
 
   return artifactPage(css, js, solid.join('\n'))
 }
-// A new page, or a newer one after the mod changed, keeps its storage: only the page is sent again.
-const putPage = async ($: EngineInterface, synced: Synced | undefined) => {
+// A new page, or a newer one after the mod changed, keeps its storage: only the page is sent again. A chat still running an
+// older copy of the mod leaves a newer copy's page alone, or the two would take turns putting their own look on it.
+const putPage = async ($: EngineInterface, synced: Synced | undefined): Promise<Synced> => {
   const page = await pageNow($)
-  if (synced && synced.page === hashOf(page)) return synced
+  const { version: by } = JSON.parse(await $.fs.read(`${slash($.plugin.root)}/.claude-plugin/plugin.json`)) as { version: string }
+  if (synced && isOlder(by, synced.by)) return synced
+  if (synced && synced.page === hashOf(page)) return { ...synced, by }
   const base = synced ? field(await ask($, 'get_artifact', { slug: synced.slug }), 'version') : ''
   const made = await ask($, 'publish_version', { title: `Scaffolding Blueprint: ${projectOf(await $.session.root())}`, content: page, ...(synced ? { slug: synced.slug, base_version: base } : { icon: 'plan' }) })
   const slug = field(made, 'slug') || synced?.slug || ''
   await ask($, 'declare_capabilities', { slug, base_version: field(made, 'version'), capabilities: { db: {} } })
 
-  return { slug, url: field(made, 'url') || synced?.url || '', page: hashOf(page), sent: synced?.sent ?? {} }
+  return { slug, url: field(made, 'url') || synced?.url || '', page: hashOf(page), by, sent: synced?.sent ?? {} }
 }
 const pull = async ($: EngineInterface, slug: string, everything: boolean) => {
   const all: Listed[] = []

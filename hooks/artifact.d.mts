@@ -9,6 +9,7 @@ export const drawingDoc: (html: string, id: string, place: { project: string; pa
 export const places: (plan: Plan, board: Board, items: (Drawing & { stamp: number })[]) => Map<string, { project: string; page: string; stamp: number }>
 export const docId: (id: string) => string
 export const hashOf: (value: unknown) => string
+export const isOlder: (mine?: string, theirs?: string) => boolean
 export const docsOf: (plan: Plan, board: Board, drawings: Doc[]) => Map<string, Doc>
 export const listedDocs: (text: string) => Listed[]
 export const takeBack: (board: Board, plan: Plan, remote: Listed[], now?: number) => boolean

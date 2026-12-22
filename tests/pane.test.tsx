@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { isOlder } from '../hooks/artifact.mjs'
 
 const DRAW = 'mcp__visualize__show_widget'
 // What stands beneath the mod: a home, a project, and a folder of files kept in memory.
@@ -69,4 +70,11 @@ test('one button above the message box opens the planner', async ($, on) => {
   const ui = await $.ui.mount({ ...BAND, props: {}, surface: 'desktop' } as never)
   expect((await ui.find({ type: 'Button', key: 'planner' }))?.text).toContain('1 waiting on you')
   await ui.unmount()
+})
+
+test('an older copy of the mod leaves a newer copy\'s page alone', async () => {
+  expect(isOlder('0.8.0', '0.10.2')).toBe(true)
+  expect(isOlder('0.10.2', '0.10.2')).toBe(false)
+  expect(isOlder('0.10.3', '0.10.2')).toBe(false)
+  expect(isOlder('0.10.2', undefined)).toBe(false)
 })

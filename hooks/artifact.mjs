@@ -59,6 +59,14 @@ export const hashOf = value => {
 
   return (h >>> 0).toString(36)
 }
+/** Whether version `mine` came before `theirs`; one that is not known is never older. */
+export const isOlder = (mine, theirs) => {
+  if (!mine || !theirs) return false
+  const [a, b] = [mine, theirs].map(one => String(one).split('.').map(Number))
+  const at = [0, 1, 2].find(i => (a[i] || 0) !== (b[i] || 0))
+
+  return at !== undefined && (a[at] || 0) < (b[at] || 0)
+}
 const lastChange = ticket => Number(ticket.edited) || Number(ticket.log?.at(-1)?.[0]) || Number(ticket.at) || 0
 
 /** Every document the planner should hold, by its path: the plan, each ticket, each kept drawing. */
