@@ -2,7 +2,7 @@
 // drawn again as solid lines that turn, pan and zoom. The flat drawing stays behind it, for the chat and for a fault here.
 (function () {
   var flat = document.getElementById('sc-d'), notes = document.getElementById('sc-n'), from = flat.querySelector('script.sc-solid');
-  var tell = function (now, why) { parent.postMessage({ solid: now, why: why || '' }, '*'); };
+  var tell = function (now, why, many) { parent.postMessage({ solid: now, why: why || '', many: many || 0 }, '*'); };
   if (!from) return;
   var data, kit = SolidDiagrams(HL, SolidKit(HL));
   try { data = JSON.parse(from.textContent); } catch (no) { return tell('no', 'its data could not be read'); }
@@ -41,5 +41,5 @@
     tell(on ? 'on' : 'off');
   };
   addEventListener('message', function (e) { if (e.source === parent && e.data && 'solid' in e.data) turn(!!e.data.solid, e.data.high); });
-  tell('ready');
+  tell('ready', '', data.items ? data.items.length : (from.textContent.match(/"label"/g) || []).length);
 })();

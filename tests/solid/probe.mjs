@@ -1,0 +1,12 @@
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+const require = createRequire(process.env.LOCALAPPDATA + '/hairline-look/');
+const { chromium } = require('playwright-core');
+const b = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
+const page = await b.newPage({ viewport: { width: 1200, height: 700 } });
+page.on('console', (m) => console.log('console', m.type(), m.text())); page.on('pageerror', (e) => console.log('ERR', e));
+await page.goto(pathToFileURL(resolve('test.html')).href + '?s=' + (process.argv[2] || 'flow'));
+await page.waitForTimeout(500);
+console.log(await page.evaluate(() => { const e = document.querySelector(".sd-l:not([data-hide])"); const cs = getComputedStyle(e); return JSON.stringify({ st: !!document.querySelector("[data-sd-style]"), pos: cs.position, vis: cs.visibility, disp: cs.display, col: cs.color, w: e.offsetWidth, h: e.offsetHeight, z: getComputedStyle(document.querySelector("#h svg")).position, op: getComputedStyle(e.parentElement).position }); }));
+await b.close();

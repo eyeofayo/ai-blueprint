@@ -1,0 +1,887 @@
+{
+ "flow": {
+  "kind": "flow",
+  "items": [
+   {
+    "id": "visit",
+    "label": "Visit the app",
+    "state": "done"
+   },
+   {
+    "id": "form",
+    "label": "Sign-in form",
+    "note": "Email and password, or a provider",
+    "state": "done"
+   },
+   {
+    "id": "pw",
+    "label": "Check password",
+    "state": "done"
+   },
+   {
+    "id": "oauth",
+    "label": "Sign in with Google",
+    "note": "Opens the provider in the browser",
+    "state": "building"
+   },
+   {
+    "id": "code",
+    "label": "Two-factor code",
+    "state": "testing"
+   },
+   {
+    "id": "session",
+    "label": "Start session",
+    "state": "ready"
+   },
+   {
+    "id": "home",
+    "label": "Dashboard",
+    "state": "design"
+   },
+   {
+    "id": "lock",
+    "label": "Too many tries",
+    "state": "waiting"
+   }
+  ],
+  "links": [
+   {
+    "from": "visit",
+    "to": "form"
+   },
+   {
+    "from": "form",
+    "to": "pw"
+   },
+   {
+    "from": "form",
+    "to": "oauth",
+    "label": "provider"
+   },
+   {
+    "from": "pw",
+    "to": "code"
+   },
+   {
+    "from": "oauth",
+    "to": "session"
+   },
+   {
+    "from": "code",
+    "to": "session"
+   },
+   {
+    "from": "session",
+    "to": "home"
+   },
+   {
+    "from": "pw",
+    "to": "lock",
+    "label": "5 fails"
+   },
+   {
+    "from": "lock",
+    "to": "form"
+   }
+  ]
+ },
+ "tree": {
+  "kind": "tree",
+  "root": {
+   "label": "projects",
+   "note": "The workspace folder",
+   "children": [
+    {
+     "label": "scaffolding",
+     "children": [
+      {
+       "label": "server",
+       "children": [
+        {
+         "label": "controllers"
+        },
+        {
+         "label": "models"
+        },
+        {
+         "label": "routes"
+        }
+       ]
+      },
+      {
+       "label": "web",
+       "children": [
+        {
+         "label": "pages"
+        },
+        {
+         "label": "components"
+        }
+       ]
+      },
+      {
+       "label": "tests"
+      }
+     ]
+    },
+    {
+     "label": "mollama",
+     "children": [
+      {
+       "label": "server"
+      },
+      {
+       "label": "desktop"
+      }
+     ]
+    },
+    {
+     "label": "filesystem-one",
+     "children": [
+      {
+       "label": "file-server"
+      },
+      {
+       "label": "file-io"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "layers": {
+  "kind": "layers",
+  "items": [
+   {
+    "label": "App",
+    "note": "The pages the person sees",
+    "state": "done"
+   },
+   {
+    "label": "Server",
+    "note": "Routes, rules and sign-in",
+    "state": "testing"
+   },
+   {
+    "label": "Database",
+    "note": "Users and files",
+    "state": "ready"
+   },
+   {
+    "label": "Storage",
+    "note": "Uploaded file bytes",
+    "state": "design"
+   }
+  ]
+ },
+ "bars": {
+  "kind": "bars",
+  "unit": "USD",
+  "items": [
+   {
+    "label": "Jan",
+    "value": 120
+   },
+   {
+    "label": "Feb",
+    "value": 180
+   },
+   {
+    "label": "Mar",
+    "value": 150
+   },
+   {
+    "label": "Apr",
+    "value": 320
+   },
+   {
+    "label": "May",
+    "value": 410,
+    "note": "Rented card for training"
+   },
+   {
+    "label": "Jun",
+    "value": 280
+   },
+   {
+    "label": "Jul",
+    "value": 90
+   },
+   {
+    "label": "Aug",
+    "value": 60
+   }
+  ]
+ },
+ "timeline": {
+  "kind": "timeline",
+  "items": [
+   {
+    "label": "Plan",
+    "when": "Jan",
+    "state": "done"
+   },
+   {
+    "label": "Prototype",
+    "when": "Feb",
+    "state": "done"
+   },
+   {
+    "label": "Alpha",
+    "when": "Mar",
+    "state": "done"
+   },
+   {
+    "label": "Sign-in",
+    "when": "Apr",
+    "state": "testing"
+   },
+   {
+    "label": "Billing",
+    "when": "May",
+    "state": "building",
+    "note": "Waiting on Stripe keys"
+   },
+   {
+    "label": "Beta",
+    "when": "Jun",
+    "state": "waiting"
+   },
+   {
+    "label": "Release",
+    "when": "Jul",
+    "state": "design"
+   }
+  ]
+ },
+ "flow40": {
+  "kind": "flow",
+  "items": [
+   {
+    "id": "n0",
+    "label": "Step 1",
+    "state": "done"
+   },
+   {
+    "id": "n1",
+    "label": "Step 2",
+    "state": "ready"
+   },
+   {
+    "id": "n2",
+    "label": "Step 3",
+    "state": "building"
+   },
+   {
+    "id": "n3",
+    "label": "Step 4",
+    "state": "testing"
+   },
+   {
+    "id": "n4",
+    "label": "Step 5",
+    "state": "waiting"
+   },
+   {
+    "id": "n5",
+    "label": "Step 6",
+    "state": "design"
+   },
+   {
+    "id": "n6",
+    "label": "Step 7",
+    "state": "done"
+   },
+   {
+    "id": "n7",
+    "label": "Step 8",
+    "state": "ready"
+   },
+   {
+    "id": "n8",
+    "label": "Step 9",
+    "state": "building"
+   },
+   {
+    "id": "n9",
+    "label": "Step 10",
+    "state": "testing"
+   },
+   {
+    "id": "n10",
+    "label": "Step 11",
+    "state": "waiting"
+   },
+   {
+    "id": "n11",
+    "label": "Step 12",
+    "state": "design"
+   },
+   {
+    "id": "n12",
+    "label": "Step 13",
+    "state": "done"
+   },
+   {
+    "id": "n13",
+    "label": "Step 14",
+    "state": "ready"
+   },
+   {
+    "id": "n14",
+    "label": "Step 15",
+    "state": "building"
+   },
+   {
+    "id": "n15",
+    "label": "Step 16",
+    "state": "testing"
+   },
+   {
+    "id": "n16",
+    "label": "Step 17",
+    "state": "waiting"
+   },
+   {
+    "id": "n17",
+    "label": "Step 18",
+    "state": "design"
+   },
+   {
+    "id": "n18",
+    "label": "Step 19",
+    "state": "done"
+   },
+   {
+    "id": "n19",
+    "label": "Step 20",
+    "state": "ready"
+   },
+   {
+    "id": "n20",
+    "label": "Step 21",
+    "state": "building"
+   },
+   {
+    "id": "n21",
+    "label": "Step 22",
+    "state": "testing"
+   },
+   {
+    "id": "n22",
+    "label": "Step 23",
+    "state": "waiting"
+   },
+   {
+    "id": "n23",
+    "label": "Step 24",
+    "state": "design"
+   },
+   {
+    "id": "n24",
+    "label": "Step 25",
+    "state": "done"
+   },
+   {
+    "id": "n25",
+    "label": "Step 26",
+    "state": "ready"
+   },
+   {
+    "id": "n26",
+    "label": "Step 27",
+    "state": "building"
+   },
+   {
+    "id": "n27",
+    "label": "Step 28",
+    "state": "testing"
+   },
+   {
+    "id": "n28",
+    "label": "Step 29",
+    "state": "waiting"
+   },
+   {
+    "id": "n29",
+    "label": "Step 30",
+    "state": "design"
+   },
+   {
+    "id": "n30",
+    "label": "Step 31",
+    "state": "done"
+   },
+   {
+    "id": "n31",
+    "label": "Step 32",
+    "state": "ready"
+   },
+   {
+    "id": "n32",
+    "label": "Step 33",
+    "state": "building"
+   },
+   {
+    "id": "n33",
+    "label": "Step 34",
+    "state": "testing"
+   },
+   {
+    "id": "n34",
+    "label": "Step 35",
+    "state": "waiting"
+   },
+   {
+    "id": "n35",
+    "label": "Step 36",
+    "state": "design"
+   },
+   {
+    "id": "n36",
+    "label": "Step 37",
+    "state": "done"
+   },
+   {
+    "id": "n37",
+    "label": "Step 38",
+    "state": "ready"
+   },
+   {
+    "id": "n38",
+    "label": "Step 39",
+    "state": "building"
+   },
+   {
+    "id": "n39",
+    "label": "Step 40",
+    "state": "testing"
+   }
+  ],
+  "links": [
+   {
+    "from": "n0",
+    "to": "n1"
+   },
+   {
+    "from": "n1",
+    "to": "n2"
+   },
+   {
+    "from": "n2",
+    "to": "n3"
+   },
+   {
+    "from": "n3",
+    "to": "n4"
+   },
+   {
+    "from": "n4",
+    "to": "n5"
+   },
+   {
+    "from": "n5",
+    "to": "n6"
+   },
+   {
+    "from": "n6",
+    "to": "n7"
+   },
+   {
+    "from": "n7",
+    "to": "n8"
+   },
+   {
+    "from": "n8",
+    "to": "n9"
+   },
+   {
+    "from": "n9",
+    "to": "n10"
+   },
+   {
+    "from": "n10",
+    "to": "n11"
+   },
+   {
+    "from": "n6",
+    "to": "n12"
+   },
+   {
+    "from": "n6",
+    "to": "n13"
+   },
+   {
+    "from": "n7",
+    "to": "n14"
+   },
+   {
+    "from": "n7",
+    "to": "n15"
+   },
+   {
+    "from": "n8",
+    "to": "n16"
+   },
+   {
+    "from": "n8",
+    "to": "n17"
+   },
+   {
+    "from": "n9",
+    "to": "n18"
+   },
+   {
+    "from": "n9",
+    "to": "n19"
+   },
+   {
+    "from": "n10",
+    "to": "n20"
+   },
+   {
+    "from": "n10",
+    "to": "n21"
+   },
+   {
+    "from": "n11",
+    "to": "n22"
+   },
+   {
+    "from": "n11",
+    "to": "n23"
+   },
+   {
+    "from": "n12",
+    "to": "n24"
+   },
+   {
+    "from": "n12",
+    "to": "n25"
+   },
+   {
+    "from": "n13",
+    "to": "n26"
+   },
+   {
+    "from": "n13",
+    "to": "n27"
+   },
+   {
+    "from": "n14",
+    "to": "n28"
+   },
+   {
+    "from": "n14",
+    "to": "n29"
+   },
+   {
+    "from": "n15",
+    "to": "n30"
+   },
+   {
+    "from": "n15",
+    "to": "n31"
+   },
+   {
+    "from": "n16",
+    "to": "n32"
+   },
+   {
+    "from": "n16",
+    "to": "n33"
+   },
+   {
+    "from": "n17",
+    "to": "n34"
+   },
+   {
+    "from": "n17",
+    "to": "n35"
+   },
+   {
+    "from": "n18",
+    "to": "n36"
+   },
+   {
+    "from": "n18",
+    "to": "n37"
+   },
+   {
+    "from": "n19",
+    "to": "n38"
+   },
+   {
+    "from": "n19",
+    "to": "n39"
+   },
+   {
+    "from": "n5",
+    "to": "n14"
+   },
+   {
+    "from": "n11",
+    "to": "n20"
+   },
+   {
+    "from": "n17",
+    "to": "n26"
+   },
+   {
+    "from": "n23",
+    "to": "n32"
+   },
+   {
+    "from": "n29",
+    "to": "n38"
+   },
+   {
+    "from": "n35",
+    "to": "n39"
+   }
+  ]
+ },
+ "one": {
+  "kind": "flow",
+  "items": [
+   {
+    "id": "a",
+    "label": "Only step",
+    "state": "ready"
+   }
+  ],
+  "links": []
+ },
+ "long": {
+  "kind": "flow",
+  "items": [
+   {
+    "id": "a",
+    "label": "A very long label that would not fit in any block at all, ever"
+   },
+   {
+    "id": "b",
+    "label": "Another extremely long name for a step in the middle"
+   },
+   {
+    "id": "c",
+    "label": "Short"
+   },
+   {
+    "id": "d",
+    "label": "Wrap-around reviewer approval before merge to main"
+   }
+  ],
+  "links": [
+   {
+    "from": "a",
+    "to": "b",
+    "label": "this link has a long label too"
+   },
+   {
+    "from": "b",
+    "to": "c"
+   },
+   {
+    "from": "a",
+    "to": "d"
+   },
+   {
+    "from": "d",
+    "to": "c"
+   }
+  ]
+ },
+ "bars12": {
+  "kind": "bars",
+  "items": [
+   {
+    "label": "January",
+    "value": 300
+   },
+   {
+    "label": "February",
+    "value": 500
+   },
+   {
+    "label": "March",
+    "value": 200
+   },
+   {
+    "label": "April",
+    "value": 800
+   },
+   {
+    "label": "May",
+    "value": 1300
+   },
+   {
+    "label": "June",
+    "value": 2100
+   },
+   {
+    "label": "July",
+    "value": 3400
+   },
+   {
+    "label": "August",
+    "value": 2100
+   },
+   {
+    "label": "September",
+    "value": 1300
+   },
+   {
+    "label": "October",
+    "value": 800
+   },
+   {
+    "label": "November",
+    "value": 500
+   },
+   {
+    "label": "December",
+    "value": 200
+   }
+  ],
+  "unit": "ms"
+ },
+ "tree40": {
+  "kind": "tree",
+  "root": {
+   "label": "root",
+   "children": [
+    {
+     "label": "Branch 1",
+     "children": [
+      {
+       "label": "Leaf 1.1"
+      },
+      {
+       "label": "Leaf 1.2"
+      },
+      {
+       "label": "Leaf 1.3"
+      },
+      {
+       "label": "Leaf 1.4"
+      },
+      {
+       "label": "Leaf 1.5"
+      }
+     ]
+    },
+    {
+     "label": "Branch 2",
+     "children": [
+      {
+       "label": "Leaf 2.1"
+      },
+      {
+       "label": "Leaf 2.2"
+      },
+      {
+       "label": "Leaf 2.3"
+      },
+      {
+       "label": "Leaf 2.4"
+      },
+      {
+       "label": "Leaf 2.5"
+      }
+     ]
+    },
+    {
+     "label": "Branch 3",
+     "children": [
+      {
+       "label": "Leaf 3.1"
+      },
+      {
+       "label": "Leaf 3.2"
+      },
+      {
+       "label": "Leaf 3.3"
+      },
+      {
+       "label": "Leaf 3.4"
+      },
+      {
+       "label": "Leaf 3.5"
+      }
+     ]
+    },
+    {
+     "label": "Branch 4",
+     "children": [
+      {
+       "label": "Leaf 4.1"
+      },
+      {
+       "label": "Leaf 4.2"
+      },
+      {
+       "label": "Leaf 4.3"
+      },
+      {
+       "label": "Leaf 4.4"
+      },
+      {
+       "label": "Leaf 4.5"
+      }
+     ]
+    },
+    {
+     "label": "Branch 5",
+     "children": [
+      {
+       "label": "Leaf 5.1"
+      },
+      {
+       "label": "Leaf 5.2"
+      },
+      {
+       "label": "Leaf 5.3"
+      },
+      {
+       "label": "Leaf 5.4"
+      },
+      {
+       "label": "Leaf 5.5"
+      }
+     ]
+    },
+    {
+     "label": "Branch 6",
+     "children": [
+      {
+       "label": "Leaf 6.1"
+      },
+      {
+       "label": "Leaf 6.2"
+      },
+      {
+       "label": "Leaf 6.3"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "bad": {
+  "kind": "flow",
+  "items": [
+   {
+    "id": "a",
+    "label": "x"
+   }
+  ],
+  "links": [
+   {
+    "from": "a",
+    "to": "zzz"
+   }
+  ]
+ }
+}

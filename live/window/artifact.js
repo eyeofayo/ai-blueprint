@@ -219,9 +219,10 @@
     document.querySelectorAll('[data-sheet]').forEach(n => n.setAttribute('aria-pressed', String(isDark() === (n.dataset.sheet === 'dark'))))
     frame?.contentWindow?.postMessage({ theme: isDark() ? 'dark' : 'light' }, '*')
   }
-  // A diagram that carries its data opens in solid lines; Flat shows it as it was drawn in the chat.
-  const view = solid => {
-    state.flat = !solid
+  // A diagram that carries its data opens in solid lines, unless the screen is narrow or it has too many parts to read so;
+  // Flat shows it as it was drawn in the chat, and what is pressed holds for the next diagram.
+  const view = (solid, pressed = true) => {
+    if (pressed) state.flat = !solid
     if (solid && frame) frame.style.height = `${Math.max(400, innerHeight - 150)}px`
     frame?.contentWindow?.postMessage({ solid, high: innerHeight - 236 }, '*')
   }
@@ -237,10 +238,10 @@
   }
   addEventListener('message', event => {
     if (!frame || event.source !== frame.contentWindow) return
-    const { height, say, solid, why } = event.data ?? {}
+    const { height, say, solid, why, many } = event.data ?? {}
     if (solid) {
       frame.dataset.solid = solid
-      if (solid === 'ready') view(!state.flat)
+      if (solid === 'ready') view(!state.flat && innerWidth > 760 && many <= 24, false)
       if (solid === 'no') toast(`Shown flat: ${String(why).slice(0, 120)}`)
       drawMain()
     }
