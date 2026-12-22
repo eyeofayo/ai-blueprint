@@ -65,7 +65,7 @@ var SolidEngine = (() => {
 
   // One frame loop for every stage on the page.
   const stages = new Set();
-  let frame = 0, last = 0, watcher = null;
+  let frame = 0, last = 0, watcher = null, running = false;
   const seen = () => {
     if (watcher || typeof IntersectionObserver !== 'function') return;
     watcher = new IntersectionObserver((list) => {
@@ -78,15 +78,21 @@ var SolidEngine = (() => {
     const dt = clamp((now - last) / 1000, 0, 0.1);
     last = now;
     if (typeof document !== 'undefined' && document.hidden) return;
-    let again = false;
-    for (const s of [...stages]) {
-      if (!s.on || !s.on_screen) continue;
-      if (s.tick(dt, now)) again = true; else s.on = false;
+    // A stage that wakes itself, or another, while it is drawn is drawn again in the next frame.
+    running = true;
+    try {
+      for (const s of [...stages]) {
+        if (!s.on || !s.on_screen) continue;
+        s.on = false;
+        if (s.tick(dt, now)) s.on = true;
+      }
+    } finally {
+      running = false;
+      if ([...stages].some((s) => s.on && s.on_screen)) frame = requestAnimationFrame(run);
     }
-    if (again) frame = requestAnimationFrame(run);
   };
   const go = () => {
-    if (frame) return;
+    if (frame || running) return;
     for (const s of stages) if (s.on && s.on_screen) { last = performance.now() - 16; frame = requestAnimationFrame(run); return; }
   };
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) go(); });
