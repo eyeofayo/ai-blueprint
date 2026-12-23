@@ -127,7 +127,8 @@ const SERVER = 'claude-artifacts'
 type Synced = { slug: string; url: string; page: string; by?: string; sent: Record<string, [string, number]> }
 const textOf = (ran: McpToolResult) => ran.content.map(one => (one as { text?: string }).text ?? '').join('\n')
 const ask = async ($: EngineInterface, tool: string, args: Record<string, unknown>) => {
-  const ran = await $.mcp.call(SERVER, tool, args)
+  // A call that never answers would hold up every sync after it.
+  const ran = await Promise.race([$.mcp.call(SERVER, tool, args), $.clock.sleep(60_000).then(() => { throw new Error(`${tool} did not answer`) })])
   if (ran.isError) throw new Error(textOf(ran).slice(0, 300))
 
   return textOf(ran)
