@@ -25,7 +25,7 @@
   const drawings = new Map()
   let plan = { projects: [], lists: [] }
   let db
-  const state = { stage: '', peek: null, menu: false, filter: '', doneAll: false, adding: false, shown: '', naming: '', sure: '', flat: false }
+  const state = { stage: '', peek: null, menu: false, filter: '', doneAll: false, adding: false, shown: '', naming: '', sure: '', flat: false, span: 'day', rowsAll: false }
   let frame
   const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()
   const slug = text => String(text).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page'
@@ -64,7 +64,7 @@
   const here = () => {
     const [first, second = ''] = location.hash.slice(1).split('--')
     const project = projects().find(one => slug(one) === first) ?? ALL
-    const pages = ['Board', ...(project === ALL ? ['Bubble'] : []), ...listsOf(project), ...diagramsOf(project).map(one => one.page)]
+    const pages = ['Board', 'Timeline', ...(project === ALL ? ['Bubble'] : []), ...listsOf(project), ...diagramsOf(project).map(one => one.page)]
 
     return { project, page: pages.find(one => slug(one) === second) ?? 'Board' }
   }
@@ -225,7 +225,7 @@
     if (!state.stage) state.stage = (STAGES.find(([s]) => list.some(t => t.state === s)) ?? STAGES[0])[0]
     const chips = el('div', { class: 'chips', role: 'tablist', 'aria-label': 'Stages' }, STAGES.map(([s, n]) => el('button', { class: 'sc-btn xs', 'data-stage': s, role: 'tab', 'aria-pressed': String(state.stage === s), onclick: () => { state.stage = s; draw() } }, icon(LOOK[s][1].slice(3)), n, ` ${list.filter(t => t.state === s).length}`)))
 
-    return [el('div', { class: 'drawhead' }, adder(project, page)), chips, el('div', { class: 'board' }, STAGES.map(s => columnOf(s, list, project)))]
+    return [el('div', { class: 'drawhead' }, page === 'Board' && views(project, page), adder(project, page)), chips, el('div', { class: 'board' }, STAGES.map(s => columnOf(s, list, project)))]
   }
 
   // A drawing runs in a sealed frame of its own, on the same sheet as the panel, day or night, and is loaded again only when it changes.
@@ -373,6 +373,70 @@
     return [el('div', { class: 'meta', style: 'margin-bottom:12px' }, STAGES.slice(0, 5).map(([s, n]) => stageBadge(s, n)), youBadge()), svg]
   }
 
+  // When each request came in, when it was worked on and when it was finished, from the times its ticket keeps.
+  const MINUTE = 60000
+  const HOUR = 60 * MINUTE
+  const DAY = 24 * HOUR
+  const SPANS = [['day', 'Today'], ['week', '7 days'], ['all', 'Everything']]
+  const clock = at => new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+  const lasted = ms => (ms < HOUR ? `${Math.max(1, Math.round(ms / MINUTE))} min` : ms < DAY ? `${Math.round(ms / HOUR * 10) / 10} h` : `${Math.round(ms / DAY * 10) / 10} days`)
+  const nameOf = s => STAGES.find(([id]) => id === s)[1]
+  const historyOf = t => {
+    const log = (t.log ?? []).map(([at, s]) => ({ at, stage: OLD[s] ?? s })).filter(one => LOOK[one.stage] && one.at > 0).sort((a, b) => a.at - b.at)
+    if (!log.length) log.push({ at: t.at, stage: t.state })
+
+    return log.map((one, i) => ({ ...one, to: log[i + 1]?.at ?? (one.stage === 'done' ? one.at : Math.max(one.at, Date.now())) }))
+  }
+  const views = (project, page) => el('span', { class: 'pair', role: 'group', 'aria-label': 'View' }, [['Board', 'layout-kanban'], ['Timeline', 'timeline']].map(([name, mark]) => el('button', { class: 'sc-btn xs', 'aria-pressed': String(page === name), onclick: () => go(project, name) }, icon(mark), name)))
+  const ticksOf = (from, to) => {
+    const step = to - from <= 1.5 * DAY ? 3 : 24 * Math.max(1, Math.ceil((to - from) / DAY / 8))
+    const ticks = []
+    const at = new Date(from)
+    at.setHours(step < 24 ? Math.ceil((at.getHours() + 1) / 3) * 3 : 24, 0, 0, 0)
+    while (at.getTime() < to - (to - from) * 0.04) {
+      ticks.push([at.getTime(), at.toLocaleString(undefined, step < 24 ? { hour: 'numeric' } : { day: 'numeric', month: 'short' })])
+      at.setHours(at.getHours() + step)
+    }
+
+    return ticks
+  }
+  const timelinePage = project => {
+    const to = Date.now()
+    const all = inProject(project).map(t => ({ t, log: historyOf(t) }))
+    const midnight = new Date().setHours(0, 0, 0, 0)
+    const from = state.span === 'day' ? midnight : state.span === 'week' ? midnight - 6 * DAY : Math.min(midnight, ...all.map(one => one.log[0].at))
+    const seen = all.filter(one => one.log.some(each => each.at >= from)).sort((a, b) => b.log.at(-1).at - a.log.at(-1).at)
+    const now = stage => all.filter(one => one.t.state === stage).length
+    const rows = [...seen.filter(one => one.t.state === 'building'), ...seen.filter(one => one.t.state !== 'building')]
+    const x = at => Math.min(100, Math.max(0, (at - from) / (to - from) * 100))
+    const ticks = ticksOf(from, to)
+    const lines = () => ticks.map(([at]) => el('i', { class: 'tl-line', style: `left:${x(at)}%` }))
+    const row = ({ t, log }) => {
+      const words = log.map((one, i) => `${i ? nameOf(one.stage) : `Asked, ${nameOf(one.stage).toLowerCase()}`} ${clock(one.at)}`).join('. ')
+      const [end] = log.slice(-1)
+      const took = end.stage === 'done' ? (end.at - log[0].at >= MINUTE ? `Done ${clock(end.at)}, after ${lasted(end.at - log[0].at)}` : `Done ${clock(end.at)}`) : `${nameOf(end.stage)} for ${lasted(to - end.at)}`
+      return el('button', { class: 'tl-row', 'aria-label': `${t.title}. ${words}`, onclick: () => openPeek(t) },
+        el('span', { class: 'tl-name' }, el('b', {}, t.title), el('small', {}, took)),
+        el('span', { class: 'tl-track' }, lines(),
+          log.filter(one => one.to >= from && one.stage !== 'done').map(one => el('span', { class: `tl-bar ${one.stage}`, style: `--c:var(${LOOK[one.stage][2]});left:${x(one.at)}%;width:${x(one.to) - x(one.at)}%`, title: `${nameOf(one.stage)}: ${clock(one.at)}, ${lasted(one.to - one.at)}` })),
+          log[0].at >= from && el('span', { class: 'tl-dot', style: `left:${x(log[0].at)}%`, title: `Asked ${clock(log[0].at)}` }),
+          end.stage === 'done' && end.at >= from && el('span', { class: 'tl-done', style: `left:${x(end.at)}%`, title: `Done ${clock(end.at)}` }, icon('circle-check'))))
+    }
+    const shown = state.rowsAll ? rows : rows.slice(0, 30)
+    const count = (n, what) => el('span', { class: 'tl-count' }, el('b', {}, String(n)), ` ${what}`)
+
+    return [
+      el('div', { class: 'drawhead' }, views(project, 'Timeline'), el('span', { class: 'pair', role: 'group', 'aria-label': 'How far back' }, SPANS.map(([id, name]) => el('button', { class: 'sc-btn xs', 'aria-pressed': String(state.span === id), onclick: () => { state.span = id; state.rowsAll = false; draw() } }, name)))),
+      el('div', { class: 'tl-counts' }, count(all.filter(one => one.log[0].at >= from).length, 'asked'), count(now('building'), 'being built now'), count(now('testing'), 'in testing now'), count(all.filter(one => one.t.state === 'done' && one.log.at(-1).at >= from).length, 'done')),
+      el('div', { class: 'tl-key' }, el('span', {}, el('i', { class: 'tl-dot' }), 'Asked'), STAGES.map(([s, n]) => stageBadge(s, n))),
+      !rows.length ? el('p', { class: 'empty' }, state.span === 'day' ? 'Nothing has changed today.' : 'Nothing has changed in this time.')
+        : el('div', { class: 'tl' },
+          el('div', { class: 'tl-row tl-axis', 'aria-hidden': 'true' }, el('span', { class: 'tl-name' }), el('span', { class: 'tl-track' }, ticks.map(([at, name]) => el('span', { style: `left:${x(at)}%` }, name)))),
+          shown.map(row)),
+      rows.length > shown.length && el('button', { class: 'more', onclick: () => { state.rowsAll = true; draw() } }, `Show all ${rows.length}`)]
+  }
+  setInterval(() => { if (!document.hidden && !state.peek && !state.menu && here().page === 'Timeline') refresh() }, MINUTE)
+
   const drawMain = () => {
     const { project, page } = here()
     const crumb = crumbOf(project, page)
@@ -393,7 +457,7 @@
       return put(main, crumb, el('h1', {}, title), head, inside)
     }
     frame = undefined
-    put(main, crumb, el('h1', {}, title), page === 'Bubble' ? bubble() : boardPage(project, page), credit())
+    put(main, crumb, el('h1', {}, title), page === 'Bubble' ? bubble() : page === 'Timeline' ? timelinePage(project) : boardPage(project, page), credit())
   }
   const drawRight = () => {
     const { project } = here()
@@ -434,6 +498,7 @@
         el('div', { class: 'label' }, project === ALL ? 'Board' : `Board of ${project}`),
         diagrams.length > 6 && el('label', { class: 'sc-field' }, icon('search'), box),
         has('Board') && row('Board', 'layout-kanban'),
+        has('Timeline') && row('Timeline', 'timeline'),
         project === ALL && has('Bubble') && row('Bubble', 'circles'),
         listsOf(project).filter(has).map(name => row(name, 'list-check')),
         project !== ALL && namer('list', 'New ticket page', 'Name of the ticket page', name => { if (!listsOf(project).some(one => same(one, name))) savePlan({ lists: [...(plan.lists ?? []), { project, name }] }); go(project, name) }),
@@ -486,6 +551,7 @@
         t.reply && el('div', { class: 'replied' }, 'Sent. Claude will see it.')),
       stepsOf('claude', 'What Claude does'),
       t.note && part('Where it stands', el('p', { class: 'say' }, t.note)),
+      part('When', historyOf(t).map((one, i, log) => el('div', { class: 'whenrow' }, stageBadge(one.stage, nameOf(one.stage)), el('span', {}, i ? clock(one.at) : `Asked ${clock(one.at)}`), one.stage !== 'done' && el('span', { class: 'end' }, i < log.length - 1 ? lasted(one.to - one.at) : `${lasted(one.to - one.at)} so far`)))),
       (t.drawings ?? []).length > 0 && el('div', {}, el('div', { class: 'label', style: 'margin:12px 0 4px' }, 'Diagrams and pages'),
         t.drawings.map(id => drawings.get(id.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 120))).filter(Boolean).map(d => el('button', { class: 'link', onclick: () => { close(); go(d.project, d.page) } }, d.page)))))
   }

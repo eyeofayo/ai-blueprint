@@ -116,3 +116,16 @@ button.more:hover{background:var(--bg-neutral)}
 .empty{color:var(--text-secondary);padding:24px 0}
 .replied{font-size:12px;color:var(--text-secondary);margin-top:6px}
 .pair{display:inline-flex}.pair .sc-btn+.sc-btn{margin-left:-1px}
+.tl-counts{display:flex;flex-wrap:wrap;gap:4px 24px;margin-bottom:8px;font-size:14px}.tl-count b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.tl-key{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-bottom:12px;font-size:13px}.tl-key>span:first-child{display:inline-flex;align-items:center;gap:6px}
+.tl{border:1px solid var(--border);background:var(--surface-2)}
+.tl-row{display:grid;grid-template-columns:minmax(180px,38%) minmax(0,1fr);width:100%;text-align:left;border-top:1px solid var(--border)}.tl-row:first-child{border-top:0}button.tl-row:hover{background:var(--bg-neutral)}
+.tl-name{min-width:0;padding:7px 10px}.tl-name b{display:block;overflow-wrap:anywhere;font-size:14px;font-weight:500;line-height:1.35}.tl-name small{display:block;font-size:12px;line-height:1.35;color:var(--text-secondary)}
+.tl-track{position:relative;display:block;margin-right:14px;min-height:28px}
+.tl-line{position:absolute;top:0;bottom:0;width:1px;background:var(--border)}
+.tl-bar{position:absolute;top:50%;height:12px;min-width:3px;margin-top:-6px;background:color-mix(in srgb,var(--c) 30%,var(--surface-2));border:1px solid var(--c)}.tl-bar.building,.tl-bar.testing{background:var(--c)}.tl-bar.ready{height:4px;margin-top:-2px}
+.tl-dot{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border:2px solid var(--text-primary);border-radius:50%;background:var(--surface-2)}.tl-key .tl-dot{position:static;margin:0}
+.tl-done{position:absolute;top:50%;margin:-9px 0 0 -9px;font-size:18px;line-height:1;color:var(--text-success);background:var(--surface-2);border-radius:50%}.tl-done i{display:block}
+.tl-axis{position:sticky;top:-16px;z-index:1;background:var(--surface-2);border-bottom:1px solid var(--border);color:var(--text-secondary);font-size:12px}.tl-axis .tl-track span{position:absolute;top:6px;transform:translateX(-50%);white-space:nowrap}
+.whenrow{display:flex;gap:8px;align-items:center;padding:3px 0;font-size:13px}.whenrow .end{margin-left:auto;color:var(--text-secondary)}
+@media (max-width:760px){.tl-row{grid-template-columns:minmax(0,1fr)}.tl-name{padding-bottom:0}.tl-track{margin:0 14px}.tl-axis .tl-name{display:none}}

@@ -7,6 +7,7 @@ It opens by itself in the Claude desktop app, in the side panel beside your chat
 **On the left.** The app lets only you move a panel: right-click its tab, then **Move to** and the left side, and it sits between your sessions and the chat, and stays there while you browse and test.
 
 - **Projects** run down the left. Each has a board of six stages: Design, Ready, Building, Testing, Waiting and Done. Drag a card to move it.
+- **Timeline** is the same tickets over time: when each was asked for, when it was being built and tested, and when it was done. Today, the last 7 days, or everything.
 - **Every ticket says what it needs**: what you asked for, what Claude recommends, each decision with its choices as buttons, your steps and Claude’s. A card that needs you carries a red badge with how much is left to decide and to do. What you press or write there, Claude reads at the end of the next turn.
 - **Everything Claude draws is a page**, listed in the round button at the bottom left: diagrams under one heading, cards and tables to read under another. Drawn again, it replaces the page and the earlier version stays behind it.
 - **Diagrams in solid lines.** A flow, tree, stack of layers, bar chart or timeline opens on its page as a line drawing you can turn, move and zoom; press a part to read about it, or press Flat for the drawing as it was in the chat. It is drawn only on that page and only moves when you move it, so it stays light.
