@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { isOlder } from '../hooks/artifact.mjs'
+import { hashOf, isOlder } from '../hooks/artifact.mjs'
 
 const DRAW = 'mcp__visualize__show_widget'
 // What stands beneath the mod: a home, a project, and a folder of files kept in memory.
@@ -92,4 +92,9 @@ test('an older copy of the mod leaves a newer copy\'s page alone', async () => {
   expect(isOlder('0.10.2', '0.10.2')).toBe(false)
   expect(isOlder('0.10.3', '0.10.2')).toBe(false)
   expect(isOlder('0.10.2', undefined)).toBe(false)
+})
+
+test('a document is not sent again because its fields came back in another order', async () => {
+  expect(hashOf({ id: 1, log: [[1, 'ready']], title: 'One' })).toBe(hashOf({ title: 'One', log: [[1, 'ready']], id: 1 }))
+  expect(hashOf({ id: 1, log: [[1, 'ready']] })).not.toBe(hashOf({ id: 1, log: [[1, 'done']] }))
 })

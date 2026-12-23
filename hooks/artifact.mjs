@@ -51,9 +51,9 @@ export const places = (plan, board, items) => new Map(contents(plan, board, item
 /** A document's name may hold no tilde or odd letter. */
 export const docId = id => id.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 120)
 
-/** A short fingerprint of a document, to send only what changed. */
+/** A short fingerprint of a document, to send only what changed, whatever order its fields came back in. */
 export const hashOf = value => {
-  const text = JSON.stringify(value)
+  const text = JSON.stringify(value, (key, one) => (one && typeof one === 'object' && !Array.isArray(one) ? Object.fromEntries(Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1))) : one))
   let h = 2166136261
   for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
 
