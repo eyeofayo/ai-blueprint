@@ -32,6 +32,8 @@
     cut: svg('<path d="M5 8l7-4 7 4v8l-7 4-7-4z"/><path d="M3 12.5l9-4 9 4-9 4z" fill="currentColor" fill-opacity=".28"/>'),
     apart: svg('<path d="M4 7l8-4 8 4-8 4z"/><path d="M4 12l8 4 8-4"/><path d="M4 17l8 4 8-4"/>'),
     turn: svg('<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>'),
+    play: svg('<path d="M8 5.5v13l10.5-6.5z"/>'),
+    stop: svg('<path d="M7 7h10v10H7z"/>'),
     more: svg('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>')
   };
 
@@ -45,13 +47,14 @@
   var chip = function (text, run, parent) { var b = el('button', { type: 'button', class: 'sc-chip', text: text, 'aria-pressed': 'false' }); b.onclick = run; parent.append(b); return b; };
   var c = function () { return drawn && drawn.controls; };
 
+  var bPlay = button(ICON.play, 'Play', function () { c().play(!last.play); });
   button('home', 'Whole diagram', function () { drawn.home(); });
   button('plus', 'Closer', function () { drawn.zoom(1.3); });
   button('minus', 'Farther', function () { drawn.zoom(1 / 1.3); });
   var bViews = button(ICON.views, 'Views', function () { toggle('views'); });
   var bApart = button(ICON.apart, 'Take apart', function () { c().apart(last.apart > 0.5 ? 0 : 1, true); });
   var bMore = button(ICON.more, 'More', function () { toggle('more'); });
-  [bViews, bApart, bMore].forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+  [bPlay, bViews, bApart, bMore].forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
   bViews.setAttribute('aria-expanded', 'false'); bMore.setAttribute('aria-expanded', 'false');
 
   // The panel sits under the drawing, never over it.
@@ -89,6 +92,8 @@
     Object.keys(viewChips).forEach(function (k) { viewChips[k].setAttribute('aria-pressed', String(st.view === k)); });
     cTurn.setAttribute('aria-pressed', String(st.spin)); cInside.setAttribute('aria-pressed', String(st.inside)); cCut.setAttribute('aria-pressed', String(st.cut.on));
     cTurn.disabled = st.calm; if (st.calm) cTurn.title = 'Turning slowly is off while your system asks for less motion';
+    bPlay.disabled = st.calm; bPlay.innerHTML = st.play ? ICON.stop : ICON.play; bPlay.setAttribute('aria-pressed', String(st.play));
+    bPlay.title = st.calm ? 'Play is off while your system asks for less motion' : st.play ? 'Stop' : 'Play: walk through it in order'; bPlay.setAttribute('aria-label', st.play ? 'Stop' : 'Play');
     [0, 1, 2].forEach(function (i) { axes[i].setAttribute('aria-pressed', String(st.cut.on && st.cut.axis === i)); });
     cFlip.setAttribute('aria-pressed', String(st.cut.on && st.cut.flip));
     cutRow.hidden = !st.cut.on;
@@ -97,7 +102,7 @@
     if (open) settle();
   };
 
-  var HOW = 'Drag to move, right drag or Shift to turn, wheel to zoom. Press a part to read it. Views, Take apart, Cut and the rest are in the row above.';
+  var HOW = 'Drag to move, right drag or Shift to turn, wheel to zoom. Press a part to open and read it, or Play to walk through it. Views, Take apart, Cut and the rest are in the row above.';
   var show = function (one) {
     said.replaceChildren();
     if (!one) { said.textContent = HOW; return; }
@@ -108,7 +113,7 @@
   var turn = function (on, tall) {
     if (tall) high = Math.max(320, Math.min(1400, Number(tall) || 0));
     flat.style.display = notes.style.display = on ? 'none' : '';
-    if (on && !drawn) { document.body.insertBefore(room, flat); show(null); settle(); drawn = kit.mount(host, data, { pick: show, read: function () {}, state: sync }); sync(drawn.controls.state()); }
+    if (on && !drawn) { document.body.insertBefore(room, flat); show(null); settle(); drawn = kit.mount(host, data, { pick: show, step: show, read: function () {}, state: sync }); sync(drawn.controls.state()); }
     if (!on && drawn) { drawn.destroy(); drawn = null; host.replaceChildren(); room.remove(); open = ''; panel.hidden = true; }
     if (on && drawn) settle();
     tell(on ? 'on' : 'off');

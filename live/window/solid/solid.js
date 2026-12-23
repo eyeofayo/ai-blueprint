@@ -26,7 +26,7 @@
  *   sc.look({az,el},now,how) / sc.fit(points,now,o)  glides a figure asks for: the angles (how: true jumps, {dur} in ms), centre and scale
  *   sc.focus(point,now,{dur}) / sc.hitPoint(hit)       glide the target onto a world point; zoom and angles stay
  *   sc.view({az,el,zoom?,target?},now,{dur})           glide to a set view, softly
- *   sc.orbit(daz,del) sc.pan(dx,dy) sc.zoomTo(z,x,y) sc.zoomAt(f,x,y) sc.fling(vaz,vel) sc.hold()   what the hand does, at once
+ *   sc.orbit(daz,del) sc.pan(dx,dy) sc.zoomTo(z,x,y) sc.zoomAt(f,x,y) sc.orbitAt(daz,del,x,y) sc.fling(vaz,vel) sc.hold()   what the hand does, at once
  *   With no limits the camera turns all the way round, tilts from 4 to 88 degrees (the scene is drawn from above), pans freely
  *   and zooms from 0.15 to 16. S.scene option limits {az:[lo,hi], el:[lo,hi], zoom:[lo,hi], pan} (degrees, zoom factor, world
  *                                    units the target may leave the fitted centre by) narrows any of them for one figure: a turn
@@ -628,15 +628,15 @@ function SolidKit(HL) {
       return true;
     };
     sc.settle = () => {};
-    /** Move the target by a number of viewBox pixels (a pan): the room follows the hand. */
-    sc.pan = (dx, dy) => {
+    /** Move the target by a number of viewBox pixels (a pan): the room follows the hand. `free` leaves out the pull of snapPan. */
+    sc.pan = (dx, dy, free) => {
       const ct = camTarget(), X = -dx / ct.S, Y = -dy / (ct.S * (ct.k < 0 ? -1 : 1) * Math.max(Math.abs(ct.k), 0.17)), lm = (lim && lim.pan) || 1e9, zone = lm * 0.3;
       if (!cam.handPan) cam.handPan = { x: cam.px.t, y: cam.py.t };
       const hand = cam.handPan;
       hand.x = soft(hand.x, ct.c * X + ct.s * Y, -lm, lm, zone);
       hand.y = soft(hand.y, -ct.s * X + ct.c * Y, -lm, lm, zone);
       // Near where the figure framed it (no pan), the view is pulled back onto that place.
-      const reach = snapPan / ct.S, d = Math.hypot(hand.x, hand.y), k = reach > 0 && d < reach ? ease(d, reach) : 0;
+      const reach = snapPan / ct.S, d = Math.hypot(hand.x, hand.y), k = !free && reach > 0 && d < reach ? ease(d, reach) : 0;
       cam.px.x = cam.px.t = hand.x * (1 - k);
       cam.py.x = cam.py.t = hand.y * (1 - k);
       cam.px.v = cam.py.v = 0;
@@ -653,7 +653,17 @@ function SolidKit(HL) {
       const S1 = cam.scale.to * z1, a = (sx - sc.w / 2) / S1, b = (sy - sc.h / 2) / S1 / ct.k;
       const u = ct.c * a + ct.s * b, v = -ct.s * a + ct.c * b, lm = (lim && lim.pan) || 1e9;
       cam.px.t = clamp(P[0] - u - cam.tx.to, -lm, lm); cam.py.t = clamp(P[1] - v - cam.ty.to, -lm, lm);
+      // The next pan starts from here, not from where the hand was before the zoom.
+      cam.handPan = null;
       sc.wake();
+    };
+    /** Turn about a viewBox point rather than the target: the floor under it stays under it, as two fingers twist a map. */
+    sc.orbitAt = (daz, del, sx, sy) => {
+      const ct = camTarget(), X = (sx - ct.ox) / ct.S, Y = ((sy - ct.oy) / ct.S + ct.T[2] * ct.zf) / ct.k;
+      const P = [ct.c * X + ct.s * Y, -ct.s * X + ct.c * Y, ct.T[2]];
+      sc.orbit(daz, del);
+      const q = sc.projectTo(P);
+      sc.pan(sx - q[0], sy - q[1], true);
     };
     sc.zoomAt = (f, sx, sy) => sc.zoomTo(cam.zoom.t * f, sx, sy);
     // what the hand did (pan, zoom) becomes the place a glide starts from
@@ -1111,12 +1121,15 @@ function SolidKit(HL) {
 
   // ---------------------------------------------------------------- input
   // The controls of a 3D viewer: with a mouse, left drag pans and middle or right drag (or shift + left drag) turns about the
-  // target; on a touch screen one finger turns and two pan; the wheel
+  // target; on a touch screen one finger turns; two fingers pinch to zoom, twist to
+  // turn and slide together to move. With `touch: 'map'` (a room or a chart rather than one
+  // object) one finger moves the view, two sliding up or down side by side tilt it, and an item with `drag` is held for a moment before it moves. The wheel
   // and a pinch zoom toward the pointer, a turn eases out after the hand lets go, a double click glides the target onto
   // what is under it, arrow keys turn and + / - zoom while the stage has focus. Pressing on a hit with `drag` moves that
   // item instead of the camera.
+  const HOLD = 320;
   S.input = (host, sc, h = {}) => {
-    const bag = sc.bag;
+    const bag = sc.bag, map = h.touch === 'map';
     let down = null, dragging = null, hover = null;
     const box = () => host.getBoundingClientRect();
     const pt = (e) => {
@@ -1132,7 +1145,7 @@ function SolidKit(HL) {
     host.style.touchAction = 'none';
     const ptrs = new Map();
     let two = null;
-    const twoPoint = () => { const a = [...ptrs.values()]; return { d: Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]) || 1, mx: (a[0][0] + a[1][0]) / 2, my: (a[0][1] + a[1][1]) / 2 }; };
+    const twoPoint = () => { const a = [...ptrs.values()]; return { d: Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]) || 1, a: Math.atan2(a[1][1] - a[0][1], a[1][0] - a[0][0]), mx: (a[0][0] + a[1][0]) / 2, my: (a[0][1] + a[1][1]) / 2 }; };
     // The wheel button's own scrolling is kept off the stage, so pressing it turns the view.
     bag.on(host, 'mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
     bag.on(host, 'auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
@@ -1142,20 +1155,49 @@ function SolidKit(HL) {
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
       if (ptrs.size === 2) {
         if (down && down.mode === 'drag') h.drag && h.drag.end(dragging, pt(e), true);
+        if (down) clearTimeout(down.held);
         down = null; dragging = null; host.removeAttribute('data-drag');
         two = { ...twoPoint(), z: sc.cam.zoom.t };
+        two.from = { ...two };
         return;
       }
       const p = pt(e), touch = e.pointerType !== 'mouse';
-      const turn = touch ? e.button === 0 && !e.shiftKey : e.button !== 0 || e.shiftKey, left = e.button === 0 && !e.shiftKey;
+      const turn = touch && !map ? e.button === 0 && !e.shiftKey : e.button !== 0 || e.shiftKey, left = e.button === 0 && !e.shiftKey;
       down = { x: e.clientX, y: e.clientY, p, turn, left, hit: left ? sc.pick(p[0], p[1], h.filter) : null, id: e.pointerId, mode: null, lx: e.clientX, ly: e.clientY, lt: performance.now(), v: [0, 0], touch };
+      // A finger that rests on something movable picks it up; one that slides away at once moves the view.
+      if (touch && map && down.hit && down.hit.drag) {
+        const mine = down;
+        mine.held = setTimeout(() => {
+          if (down !== mine || mine.mode) return;
+          mine.mode = 'drag'; dragging = mine.hit;
+          host.toggleAttribute('data-drag', true);
+          if (navigator.vibrate) navigator.vibrate(12);
+          h.drag && h.drag.start(mine.hit, mine.p);
+        }, HOLD);
+      }
       try { host.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
     });
     bag.on(host, 'pointermove', (e) => {
       if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, [e.clientX, e.clientY]);
       if (two && ptrs.size >= 2) {
-        const q = twoPoint(), r = box(), kx = sc.w / r.width, ky = sc.h / r.height;
-        sc.pan((q.mx - two.mx) * kx, (q.my - two.my) * ky);
+        const q = twoPoint(), r = box(), kx = sc.w / r.width, ky = sc.h / r.height, f = two.from;
+        const bent = (a, b) => { const d = a - b; return d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d; };
+        // What two fingers mean is settled by their first few pixels: sliding up or down side by side tilts, anything else is the map.
+        if (!two.mode) {
+          const spread = Math.abs(q.d - f.d), twist = Math.abs(bent(q.a, f.a)) * q.d / 2, slid = Math.hypot(q.mx - f.mx, q.my - f.my);
+          if (Math.max(spread, twist, slid) < 9) return;
+          two.mode = map && Math.abs(Math.sin(f.a)) < 0.6 && slid > spread * 1.6 && slid > twist * 1.6 && Math.abs(q.my - f.my) > Math.abs(q.mx - f.mx) * 1.6 ? 'tilt' : 'map';
+        }
+        if (two.mode === 'tilt') {
+          sc.orbitAt(0, (q.my - two.my) * 0.3, (f.mx - r.left) * kx, (f.my - r.top) * ky);
+          two.mx = q.mx; two.my = q.my; two.a = q.a;
+          h.orbiting && h.orbiting();
+          return;
+        }
+        // A turn starts once the twist is meant, so a pinch alone never spins the view.
+        if (two.turning || Math.abs(bent(q.a, f.a)) > 0.14) { two.turning = true; sc.orbitAt(bent(q.a, two.a) * 180 / Math.PI, 0, (q.mx - r.left) * kx, (q.my - r.top) * ky); }
+        two.a = q.a;
+        sc.pan((q.mx - two.mx) * kx, (q.my - two.my) * ky, true);
         two.mx = q.mx; two.my = q.my;
         sc.zoomTo(two.z * q.d / two.d, (q.mx - r.left) * kx, (q.my - r.top) * ky);
         h.orbiting && h.orbiting();
@@ -1164,7 +1206,8 @@ function SolidKit(HL) {
       if (!down) { if (e.pointerType === 'mouse') { const p = pt(e); setHover(sc.pick(p[0], p[1], h.filter)); } return; }
       const dx = e.clientX - down.x, dy = e.clientY - down.y;
       if (!down.mode && Math.hypot(dx, dy) > (down.touch ? 8 : 4)) {
-        down.mode = down.hit && down.hit.drag ? 'drag' : down.turn ? 'orbit' : 'pan';
+        clearTimeout(down.held);
+        down.mode = !(down.touch && map) && down.hit && down.hit.drag ? 'drag' : down.turn ? 'orbit' : 'pan';
         host.toggleAttribute('data-drag', true);
         if (down.mode === 'drag') { dragging = down.hit; h.drag && h.drag.start(down.hit, down.p); } else setHover(null);
       }
@@ -1188,6 +1231,7 @@ function SolidKit(HL) {
       if (two) { if (ptrs.size < 2) { two = null; h.orbited && h.orbited(); } return; }
       if (!down) return;
       const d = down; down = null;
+      clearTimeout(d.held);
       host.removeAttribute('data-drag');
       try { host.releasePointerCapture(d.id); } catch (err) { /* none */ }
       if (d.mode === 'drag') { h.drag && h.drag.end(dragging, pt(e), cancel); dragging = null; }

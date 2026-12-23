@@ -13,6 +13,9 @@
  *
  * on: { pick({ id, label, note, state } | null), read(text) }.
  * mount returns { update(data), destroy(), home(), zoom(by), anchors(), select(id|null), scene() }.
+ * It moves: a chosen block lifts and its lid opens on its hinge, a sheet slides out, and pucks travel the links in and
+ * out of it. controls.play(on) walks the whole diagram in order (on.step(item|null) names where it is). With reduced
+ * motion things take their places at once, nothing travels and play stays off.
  * The host takes the width of its box; its height is 16:10 (7:8 below 520 px), or the box's own height
  * when the host has an inline height or a data-fill attribute. Colours are only the page's CSS variables.
  * The drawing has no text: names are HTML labels placed from the scene's projected anchors.
@@ -106,10 +109,14 @@ function SolidDiagrams(HL, S) {
     const marks = [];
     if (L.tint) marks.push({ face: '+z', pts: rect(x0 + 2, y + 2, x0 + W - 2, y + D - 2), tint: L.tint });
     if (L.inset) marks.push({ face: '+z', pts: rect(x0 + 4, y + 4, x0 + W - 4, y + D - 4), closed: true, tone: 'mid' });
-    const parts = [{ id, item, box: [x0, y, z0, x0 + W, y + D, z0 + h], r: o.r ?? 3, b: Math.min(1.1, h / 3), marks, tone: L.tone }];
+    const t = Math.min(2, h * 0.32), zl = z0 + h - t;
+    const parts = [
+      { id, item, box: [x0, y, z0, x0 + W, y + D, zl - 0.15], r: o.r ?? 3, b: 0.3, tone: L.tone, marks: [{ face: '+z', pts: rect(x0 + 5, y + 5, x0 + W - 5, y + D - 5), tint: 'n1' }] },
+      { id: id + '.lid', item, lid: true, box: [x0, y, zl, x0 + W, y + D, z0 + h], r: o.r ?? 3, b: Math.min(1.1, t / 3), marks: marks.concat([5, 9, 13].map((d) => ({ face: '-z', pts: [[x0 + 8, y + D - d], [x0 + W - (d === 13 ? 18 : 8), y + D - d]], tone: 'mid' }))), tone: L.tone },
+    ];
     let top = z0 + h;
     if (L.ghost) { parts.push({ id: id + '.cap', item, box: [x0 - 2, y - 2, z0 + Hf, x0 + W + 2, y + D + 2, z0 + Hf + 0.9], r: o.r ?? 4, b: 0.3, marks: [{ face: '+z', pts: rect(x0 + 2, y + 2, x0 + W - 2, y + D - 2), closed: true, tone: 'mid' }], tone: 'dim', free: true }); top = z0 + Hf + 0.9; }
-    return { parts, box: [x0, y, z0, x0 + W, y + D, top], front: y + D, back: y };
+    return { parts, box: [x0, y, z0, x0 + W, y + D, top], front: y + D, back: y, hinge: [x0 + W / 2, y, zl] };
   }
 
   // a flat band (a rail) along an orthogonal polyline, as the closed outline both sides
@@ -193,7 +200,7 @@ function SolidDiagrams(HL, S) {
     const outs = items.map((_, i) => out[i].slice()), ins = items.map(() => []);
     links.forEach((l, i) => ins[l.b].push(i));
     const spread = (list, li, i) => { const m = list.length, k = list.indexOf(li); const sp = m > 1 ? Math.min(5, 14 / (m - 1)) : 0; return Y(i) + D / 2 + (k - (m - 1) / 2) * sp; };
-    const floorMarks = [], labels = [];
+    const floorMarks = [], labels = [], routes = [];
     links.forEach((l, li) => {
       const a = l.a, b = l.b, ya = spread(outs[a], li, a), yb = spread(ins[b], li, b), xa = X(a) + W, xb = X(b);
       let clear = row[a] === row[b] && col[b] > col[a];
@@ -211,6 +218,7 @@ function SolidDiagrams(HL, S) {
       const bm = bandMark(P);
       if (bm) floorMarks.push(bm);
       floorMarks.push(arrowMark([xb, yb], [1, 0]));
+      routes.push({ from: a, to: b, back: back.has(li), pts: [[xa + 3.4, ya], ...P.slice(1, -1), [xb - 3.4, yb]].map((p) => [p[0], p[1], 0]) });
       if (l.label) { // on the longest straight run
         let best = null;
         for (let k = 0; k + 1 < P.length; k++) { const len = Math.abs(P[k][0] - P[k + 1][0]) + Math.abs(P[k][1] - P[k + 1][1]); if (!best || len > best[0]) best = [len, k]; }
@@ -221,11 +229,11 @@ function SolidDiagrams(HL, S) {
     const out2 = items.map((it, i) => {
       const bk = block('b' + i, i, X(i), Y(i), 0, W, D, Hf, it.state);
       labels.push({ text: it.label, p: [X(i) + W / 2, Y(i) + D + 1, 0], item: i, align: 'below', prio: 0, capU: PX * 0.94 });
-      return { id: String(it.id), label: it.label, note: it.note, state: it.state, parts: bk.parts, box: bk.box, apart: 10 + col[i] * 7 };
+      return { id: String(it.id), label: it.label, note: it.note, state: it.state, parts: bk.parts, box: bk.box, hinge: bk.hinge, wave: rank[i], apart: 10 + col[i] * 7 };
     });
     const x1 = (cols - 1) * PX + W + 10, y1 = gapY(rows - 1) + 10;
     const floor = { id: 'board', item: null, box: [-10, -8, -2.2, x1, y1, 0], r: 4, b: 0.6, marks: floorMarks, bg: true };
-    return { items: out2, solids: [floor], labels, bounds: [-10, -8, -2.2, x1, y1 + 2, Hf + 2] };
+    return { items: out2, routes, solids: [floor], labels, bounds: [-10, -8, -2.2, x1, y1 + 2, Hf + 2] };
   }
 
   function layoutTree(d) {
@@ -243,7 +251,7 @@ function SolidDiagrams(HL, S) {
     place(0);
     const Dmax = Math.max(...nodes.map((n) => n.depth));
     const zOf = (dep) => (Dmax - dep) * STEP + 3;
-    const labels = [], tiers = [];
+    const labels = [], tiers = [], routes = [];
     for (let dep = 0; dep <= Dmax; dep++) {
       const xs = nodes.filter((n) => n.depth === dep).map((n) => n.x);
       tiers.push({ id: 'tier' + dep, item: null, box: [Math.min(...xs) - 10, dep * TY, 0, Math.max(...xs) + W + 10, (dep + 1) * TY, zOf(dep)], r: 3, b: 0.8, marks: [] });
@@ -254,7 +262,7 @@ function SolidDiagrams(HL, S) {
       const y0 = nd.depth * TY + BY, z0 = zOf(nd.depth);
       const bk = block('n' + i, i, nd.x, y0, z0, W, D, Hf, nd.t.state);
       labels.push({ text: nd.t.label, p: [nd.x + W / 2, y0 + D + 1, z0], item: i, align: 'below', prio: 0, capU: PXT * 0.96 });
-      return { id: idOf('n', nd.t, i), label: nd.t.label, note: nd.t.note, state: nd.t.state, parts: bk.parts, box: bk.box, apart: 12 + nd.depth * 9 };
+      return { id: idOf('n', nd.t, i), label: nd.t.label, note: nd.t.note, state: nd.t.state, parts: bk.parts, box: bk.box, hinge: bk.hinge, wave: nd.depth, apart: 12 + nd.depth * 9 };
     });
     nodes.forEach((nd, i) => {
       if (!nd.kids.length) return;
@@ -268,10 +276,11 @@ function SolidDiagrams(HL, S) {
       low.marks.push({ face: '+z', pts: rect(cx - HW, yRiser, cx + HW, busY - HW), tint: 'p1', tone: 'mid' }, bus);
       for (const k of nd.kids) {
         const kx = nodes[k].x + W / 2, tipY = (dep + 1) * TY + BY;
+        routes.push({ from: i, to: k, pts: [[cx, yFront + 3.4, zHi], [cx, yRiser + 3, zHi], [cx, yRiser + 3, zLo], [cx, busY, zLo], [kx, busY, zLo], [kx, tipY - 3.4, zLo]] });
         low.marks.push({ face: '+z', pts: rect(kx - HW, busY + HW, kx + HW, tipY - AL), tint: 'p1', tone: 'mid' }, arrowMark([kx, tipY], [0, 1]));
       }
     });
-    return { items, solids: tiers, labels, bounds: [x0, 0, 0, x1, (Dmax + 1) * TY + 6, zOf(0) + Hf + 2] };
+    return { items, routes, solids: tiers, labels, bounds: [x0, 0, 0, x1, (Dmax + 1) * TY + 6, zOf(0) + Hf + 2] };
   }
 
   function layoutLayers(d) {
@@ -285,7 +294,7 @@ function SolidDiagrams(HL, S) {
       else marks.push({ face: '+z', pts: rect(5, 5, W - 5, D - 5), closed: true, tone: 'mid' });
       const part = { id: 'l' + i, item: i, box: [0, 0, z0, W, D, z0 + T], r: 3, b: 1.1, marks, tone: L.tone, free: true };
       labels.push({ text: it.label, p: [W + PL + 3, D / 2, z0 + T / 2], item: i, align: 'right', prio: 0, capPx: 170 });
-      return { id: idOf('l', it, i), label: it.label, note: it.note, state: it.state, parts: [part], box: [0, 0, z0, W, D, z0 + T], slide: [0, slide, 0], apart: (n - 1 - i) * 9 + 6 };
+      return { id: idOf('l', it, i), label: it.label, note: it.note, state: it.state, parts: [part], box: [0, 0, z0, W, D, z0 + T], slide: [0, slide, 0], wave: i, apart: (n - 1 - i) * 9 + 6 };
     });
     const top = n * P;
     const post = (x0) => ({ id: 'post' + x0, item: null, box: [x0, 2, 0, x0 + PL, D - 2, top + 2], r: 1.5, b: 0.8, marks: [] });
@@ -310,7 +319,7 @@ function SolidDiagrams(HL, S) {
       const part = { id: 'c' + i, item: i, box: [x0, 0, 0, x0 + W, D, h], r: 2.5, b: Math.min(1, h / 2.4), marks: [{ face: '+z', pts: rect(x0 + 2.5, 2.5, x0 + W - 2.5, D - 2.5), tint: 'p1' }] };
       labels.push({ text: it.label, p: [x0 + W / 2, D + 1, 0], item: i, align: 'below', prio: 1, capU: PB * 0.98 });
       labels.push({ text: fmt(it.value), p: [x0 + W / 2, 0, h], item: i, align: 'above', prio: 0, capPx: 80, t: 'value' });
-      return { id: idOf('b', it, i), label: it.label, note: it.note, value: it.value, text: fmt(it.value) + unit, parts: [part], box: [x0, 0, 0, x0 + W, D, h], apart: 8 + i * 4 };
+      return { id: idOf('b', it, i), label: it.label, note: it.note, value: it.value, text: fmt(it.value) + unit, parts: [part], box: [x0, 0, 0, x0 + W, D, h], grow: h, wave: i, apart: 8 + i * 4 };
     });
     const step = niceStep(max), wallMarks = [];
     for (let v = step; v <= max * 1.001; v += step) {
@@ -332,11 +341,12 @@ function SolidDiagrams(HL, S) {
       const x0 = i * PT, bk = block('t' + i, i, x0, 0, RT, W, D, Hf, it.state);
       labels.push({ text: it.label, p: [x0 + W / 2, D + 1, RT], item: i, align: 'below', prio: 0, capU: PT * 1.5, dy: (i % 2) * 15 });
       if (it.when != null && it.when !== '') labels.push({ text: String(it.when), p: [x0 + W / 2, bk.back, bk.box[5]], item: i, align: 'above', prio: 1, capU: PT * 1.2, t: 'muted' });
-      return { id: idOf('t', it, i), label: it.label, note: it.note, state: it.state, when: it.when, parts: bk.parts, box: bk.box, apart: 8 + i * 4 };
+      return { id: idOf('t', it, i), label: it.label, note: it.note, state: it.state, when: it.when, parts: bk.parts, box: bk.box, hinge: bk.hinge, wave: i, apart: 8 + i * 4 };
     });
     const x1 = (n - 1) * PT + W + 14;
+    const routes = d.items.slice(1).map((_, i) => ({ from: i, to: i + 1, pts: [[i * PT + W / 2, D + 3, RT], [(i + 1) * PT + W / 2, D + 3, RT]] }));
     const rail = { id: 'rail', item: null, box: [-14, -6, 0, x1, D + 6, RT], r: 3, b: 0.8, marks: [{ face: '+z', pts: [[-8, D / 2], [x1 - 8, D / 2]], tone: 'lo' }], bg: true };
-    return { items, solids: [rail], labels, bounds: [-14, -8, 0, x1, D + 8, Hf + RT + 2] };
+    return { items, routes, solids: [rail], labels, bounds: [-14, -8, 0, x1, D + 8, Hf + RT + 2] };
   }
 
   const LAYOUTS = { flow: layoutFlow, tree: layoutTree, layers: layoutLayers, bars: layoutBars, timeline: layoutTimeline };
@@ -364,10 +374,11 @@ function SolidDiagrams(HL, S) {
     const LIMITS = { az: [-52, 52], el: [20, 62] };
     const VIEWS = { '3/4': null, Front: { az: 0, el: 10 }, Back: { az: 180, el: 10 }, Left: { az: -90, el: 10 }, Right: { az: 90, el: 10 }, Top: { az: 0, el: 88 }, Bottom: { az: 0, el: -88 } };
     // what the person has asked for besides turning: kept across a rebuild of the drawing
-    const ctl = { view: '3/4', wide: false, inside: false, cut: { on: false, axis: 1, at: 0.5, flip: false }, apart: 0, spin: false };
+    const ctl = { view: '3/4', wide: false, inside: false, cut: { on: false, axis: 1, at: 0.5, flip: false }, apart: 0, spin: false, play: false };
     const tell = () => on.state && on.state(snapshot());
-    const snapshot = () => ({ view: ctl.view, inside: ctl.inside, cut: { ...ctl.cut }, apart: ctl.apart, spin: ctl.spin, calm: !!reduced() });
-    const live = [];
+    const snapshot = () => ({ view: ctl.view, inside: ctl.inside, cut: { ...ctl.cut }, apart: ctl.apart, spin: ctl.spin, play: ctl.play, calm: !!reduced() });
+    const live = [], acting = new Set(), pucks = [];
+    let walk = null, fed = 0;
     const fill = () => host.hasAttribute('data-fill') || !!host.style.height;
     const size = () => {
       const w = Math.max(240, host.clientWidth || 640);
@@ -423,7 +434,8 @@ function SolidDiagrams(HL, S) {
       };
       for (const p of plan.solids) add(root, p);
       plan.items.forEach((it, i) => {
-        it.parts = it.parts.map((p) => add(it.node, p));
+        it.lid = it.hinge ? sc.node(it.node, { pivot: it.hinge }) : null;
+        it.parts = it.parts.map((p) => add(p.lid ? it.lid : it.node, p));
         const bx = it.box;
         it.hit = sc.hit(it.node, [bx[0], bx[1], bx[2]], [bx[3], bx[4], bx[5] + 1], { i, at: [(bx[0] + bx[3]) / 2, (bx[1] + bx[4]) / 2, (bx[2] + bx[5]) / 2] });
         it.base = it.parts.map((p) => p.tones && [...p.tones][0]);
@@ -441,7 +453,7 @@ function SolidDiagrams(HL, S) {
       }
       const wr = sc.render;
       sc.render = (n, f) => { wr(n, f); placeLabels(); };
-      input = S.input(host, sc, {
+      input = S.input(host, sc, { touch: 'map',
         wheel: 'focus', hover, click, home, key: (e) => { if (e.key === 'Escape') select(null); },
         filter: (hh) => !!hh,
       });
@@ -465,10 +477,10 @@ function SolidDiagrams(HL, S) {
     // ---- tones
     function applySel() {
       plan.items.forEach((it, i) => {
-        const isSel = sel === i, isHov = hov === i && sel !== i;
+        const isSel = chosen(i), isHov = hov === i && sel !== i;
         it.parts.forEach((p, k) => {
           const base = it.base[k];
-          p.setTone('dim', base === 'dim' || (sel != null && !isSel && base !== 'ok' && base !== 'warn'));
+          p.setTone('dim', !isSel && (base === 'dim' || (sel != null && base !== 'ok' && base !== 'warn')));
           p.setTone('hi', isHov);
           p.setTone('pri', isSel);
           if (base === 'ok' || base === 'warn') { p.setTone(base, !isSel); }
@@ -476,12 +488,86 @@ function SolidDiagrams(HL, S) {
       });
       sc.wake();
     }
+    // ---- motion: what is chosen opens, and pucks travel the links
+    const LIFT = 7, OPEN = 1.2, PACE = 62, EVERY = 1500, STAY = 1150;
+    const chosen = (i) => sel === i || acting.has(i);
+    const heightOf = (it, i) => (it.apart || 0) * ctl.apart + (walk && it.grow ? (it.wave <= walk.at ? 0 : -it.grow) : chosen(i) && !it.slide ? LIFT : 0);
     function slideNode() {
+      const now = clock();
       plan.items.forEach((it, i) => {
-        if (!it.slide) return;
-        const on_ = sel === i, now = clock();
-        it.node.go('y', on_ ? it.slide[1] : 0, now, { dur: dur(520) });
+        const on_ = chosen(i);
+        if (it.slide) it.node.go('y', on_ ? it.slide[1] : 0, now, { dur: dur(520) });
+        it.node.go('z', heightOf(it, i), now, { dur: dur(520) });
+        if (it.lid) it.lid.go('tilt', on_ ? OPEN : 0, now, { dur: dur(on_ ? 900 : 520), delay: on_ && !reduced() ? 140 : 0 });
       });
+      mover.wake();
+    }
+    function send(route) {
+      const at = [0];
+      route.pts.forEach((p, k) => { if (k) at.push(at[k - 1] + Math.hypot(...p.map((v, a) => v - route.pts[k - 1][a]))); });
+      const node = sc.node(null, { pos: route.pts[0] });
+      const puck = S.cyl(0, 0, 3.2, 0.05, 3, { n: 18, b: 0.5 });
+      S.mark(puck, '+z', Array.from({ length: 14 }, (_, k) => [2.3 * Math.cos(k * Math.PI / 7), 2.3 * Math.sin(k * Math.PI / 7)]), { closed: true, tint: 'n3' });
+      sc.add(node, puck, { id: 'puck', tone: 'pri', free: true });
+      pucks.push({ node, pts: route.pts, at, gone: 0 });
+      return at[at.length - 1] / PACE * 1000;
+    }
+    const clearPucks = () => { for (const p of pucks.splice(0)) sc.drop(p.node); };
+    // Runs while something travels or a walk is on; a chosen block's links are fed one puck after another.
+    const mover = HL.register(host, (dt, now) => {
+      if (!sc || reduced()) return false;
+      for (const p of pucks.slice()) {
+        p.gone += Math.min(dt, 0.05) * PACE;
+        let k = 1;
+        while (k < p.at.length - 1 && p.gone > p.at[k]) k++;
+        const f = clamp((p.gone - p.at[k - 1]) / ((p.at[k] - p.at[k - 1]) || 1), 0, 1), a = p.pts[k - 1], b = p.pts[k];
+        ['x', 'y', 'z'].forEach((c, n) => p.node.set(c, a[n] + (b[n] - a[n]) * f));
+        if (p.gone >= p.at[p.at.length - 1]) { sc.drop(p.node); pucks.splice(pucks.indexOf(p), 1); }
+      }
+      if (walk && now >= walk.next) step(now);
+      const mine = sel != null && !walk ? (plan.routes || []).filter((r) => r.from === sel || r.to === sel) : [];
+      if (mine.length && now >= fed) { mine.forEach(send); fed = now + EVERY; }
+      return pucks.length > 0 || !!walk || mine.length > 0;
+    });
+    // The walk: each rank in turn opens, then sends its pucks on to the next.
+    function step(now) {
+      const w = walk;
+      if (w.sending) {
+        w.sending = false; acting.clear(); w.at++;
+        const last = Math.max(...plan.items.map((it) => it.wave));
+        while (w.at <= last && !plan.items.some((it) => it.wave === w.at)) w.at++;
+        if (w.at > last) { setPlay(false); return; }
+        open(now);
+        return;
+      }
+      const out = (plan.routes || []).filter((r) => plan.items[r.from].wave === w.at);
+      w.sending = true;
+      w.next = now + (out.length ? Math.max(...out.map(send)) : 60);
+    }
+    function open(now) {
+      plan.items.forEach((it, i) => {
+        if (it.wave === walk.at) acting.add(i);
+      });
+      walk.next = now + (plan.items.some((it) => it.grow) ? 760 : STAY);
+      slideNode(); applySel(); placeLabels();
+      const first = plan.items[[...acting][0]];
+      on.step && on.step(first ? payload(first) : null);
+    }
+    function setPlay(onNow) {
+      if (reduced()) onNow = false;
+      if (!!onNow === ctl.play) return;
+      ctl.play = !!onNow;
+      acting.clear(); clearPucks(); walk = null;
+      if (ctl.play) {
+        if (sel != null) { sel = null; on.pick && on.pick(null); }
+        walk = { at: Math.min(...plan.items.map((it) => it.wave)), sending: false, next: 0 };
+        // Columns start under the floor and grow to their true height.
+        for (const it of plan.items) if (it.grow) { it.node.set('z', -it.grow); it.parts.forEach((p) => { p.clip = { N: [0, 0, 1], d: 0 }; }); }
+        open(clock());
+      } else {
+        for (const it of plan.items) if (it.grow) { it.node.set('z', heightOf(it, -1)); it.parts.forEach((p) => { p.clip = null; }); }
+        slideNode(); applySel(); placeLabels(); on.step && on.step(null); }
+      tell();
     }
     function readNow() { on.read && on.read(hov != null ? textOf(plan.items[hov]) : sel != null ? textOf(plan.items[sel]) : ''); }
     function hover(h) {
@@ -491,8 +577,9 @@ function SolidDiagrams(HL, S) {
     function select(id) {
       const i = id == null ? -1 : plan.items.findIndex((it) => it.id === String(id));
       const next = i < 0 ? null : i;
+      if (ctl.play) setPlay(false);
       if (next === sel) return;
-      sel = next;
+      sel = next; fed = 0; clearPucks();
       slideNode(); applySel(); readNow(); placeLabels();
       on.pick && on.pick(sel == null ? null : payload(plan.items[sel]));
     }
@@ -532,8 +619,8 @@ function SolidDiagrams(HL, S) {
     function setApart(v, glide) {
       ctl.apart = clamp(v, 0, 1);
       const now = clock();
-      plan.items.forEach((it) => {
-        const z = (it.apart || 0) * ctl.apart;
+      plan.items.forEach((it, i) => {
+        const z = heightOf(it, i);
         if (glide) it.node.go('z', z, now, { dur: dur(850) }); else it.node.set('z', z);
       });
       applyCut(); if (glide) fit(false);
@@ -615,6 +702,7 @@ function SolidDiagrams(HL, S) {
     build();
 
     function teardown() {
+      walk = null; ctl.play = false; acting.clear(); pucks.length = 0;
       camKeep = sc.cam.raw ? { az: sc.cam.raw.az, el: sc.cam.raw.el } : null;
       sc.destroy(); input = null; sc = null;
     }
@@ -632,7 +720,7 @@ function SolidDiagrams(HL, S) {
       },
       destroy() {
         ro.disconnect();
-        spinner.unregister();
+        spinner.unregister(); mover.unregister();
         for (const ev of ['pointerdown', 'wheel', 'keydown', 'touchstart']) host.removeEventListener(ev, grab, { capture: true });
         if (sc) sc.destroy();
         over.remove();
@@ -644,7 +732,7 @@ function SolidDiagrams(HL, S) {
       home() { ctl.view = '3/4'; narrow(); home(); tell(); },
       zoom(by) { sc.zoomAt(by, sc.w / 2, sc.h / 2); },
       controls: {
-        views: Object.keys(VIEWS), view: setView, inside: setInside, cut: setCut, apart: setApart, spin: setSpin,
+        views: Object.keys(VIEWS), view: setView, inside: setInside, cut: setCut, apart: setApart, spin: setSpin, play: setPlay,
         // Take apart at a glide, or stepped by a slider (glide false)
         state: snapshot,
       },
