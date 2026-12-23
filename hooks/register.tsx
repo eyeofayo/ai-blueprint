@@ -159,7 +159,7 @@ const putPage = async ($: EngineInterface, synced: Synced | undefined): Promise<
   const base = synced ? field(await ask($, 'get_artifact', { slug: synced.slug }), 'version') : ''
   const made = await ask($, 'publish_version', { title: `Scaffolding Blueprint: ${projectOf(await $.session.root())}`, content: page, ...(synced ? { slug: synced.slug, base_version: base } : { icon: 'plan' }) })
   const slug = field(made, 'slug') || synced?.slug || ''
-  await ask($, 'declare_capabilities', { slug, base_version: field(made, 'version'), capabilities: { db: {} } })
+  await ask($, 'declare_capabilities', { slug, base_version: field(made, 'version'), capabilities: { db: {}, downloads: true } })
 
   return { slug, url: field(made, 'url') || synced?.url || '', page: hashOf(page), by, sent: synced?.sent ?? {} }
 }
@@ -347,6 +347,12 @@ const onDrawing = async ($: EngineInterface, asked: Asked): Promise<string> => {
   }
   const one = pick(list, asked.drawing)
   if (!one) return `No drawing is called "${asked.drawing}". The newest are: ${list.slice(0, 8).map(each => each.title).join('; ')}.`
+  if (asked.action === 'save') {
+    const file = `${folder.split('/.claude/')[0]}/Downloads/${one.title.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'Diagram'}.html`
+    await $.fs.write(file, await $.fs.read(`${folder}/items/${one.id}.html`))
+
+    return `Saved "${one.title}" as ${file}.`
+  }
   if (asked.action === 'delete') {
     await move($, one.id, 'items')
 
@@ -374,7 +380,7 @@ const onDrawing = async ($: EngineInterface, asked: Asked): Promise<string> => {
       edits.moves[word.g] = [(was[0] ?? 0) + (asked.x ?? 0), (was[1] ?? 0) + (asked.y ?? 0)]
     })
   } else if (asked.action === 'take_out') await edit($, one.id, edits => edits.gone.push(word.g))
-  else return 'Use one of: list, words, change_words, add_text, move, take_out, rename, delete, restore, open.'
+  else return 'Use one of: list, words, change_words, add_text, move, take_out, rename, save, delete, restore, open.'
 
   return `Done in "${one.title}".`
 }
@@ -387,12 +393,12 @@ export const register: Register = (on, options) => {
       name: 'drawings',
       title: 'Drawings',
       description:
-        'Changes the inline drawings kept in Scaffolding Blueprint beside the chat, when the user asks, by voice or text, to change, move, add to, rename, delete or find one. Changing a kept drawing is far cheaper than drawing it again. Actions: list; words (what a drawing says); change_words (text: the words there now, to: the new ones); add_text (text, x and y in pixels from the top left); move (text: words on the piece, x and y: how far in pixels); take_out (text: words on the piece); rename (title); delete; restore; open (the planner; title: a project or Project/Page, such as Shop/Tickets). drawing is its name, part of it, or "latest".',
+        'Changes the inline drawings kept in Scaffolding Blueprint beside the chat, when the user asks, by voice or text, to change, move, add to, rename, delete or find one. Changing a kept drawing is far cheaper than drawing it again. Actions: list; words (what a drawing says); change_words (text: the words there now, to: the new ones); add_text (text, x and y in pixels from the top left); move (text: words on the piece, x and y: how far in pixels); take_out (text: words on the piece); rename (title); save (a copy in the user’s Downloads folder); delete (first ask whether to save a copy, unless the user has already said); restore; open (the planner; title: a project or Project/Page, such as Shop/Tickets). drawing is its name, part of it, or "latest".',
       searchHint: 'edit delete move rename inline drawing diagram widget text planner',
       inputSchema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['list', 'words', 'change_words', 'add_text', 'move', 'take_out', 'rename', 'delete', 'restore', 'open'] },
+          action: { type: 'string', enum: ['list', 'words', 'change_words', 'add_text', 'move', 'take_out', 'rename', 'save', 'delete', 'restore', 'open'] },
           drawing: { type: 'string' },
           text: { type: 'string' },
           to: { type: 'string' },

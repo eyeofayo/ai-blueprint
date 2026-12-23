@@ -12,7 +12,7 @@ It opens by itself in the Claude desktop app, in the side panel beside your chat
 - **Diagrams in solid lines.** A flow, tree, stack of layers, bar chart or timeline opens on its page as a line drawing you can turn, move and zoom; press a part to read about it, or press Flat for the drawing as it was in the chat. It is drawn only on that page and only moves when you move it, so it stays light.
 - **What's on the page** runs down the right: how many cards sit in each stage, what waits on you, the newest diagrams.
 - **Open buttons.** A step you have to do carries a link straight to the page where you do it, on the server you are running or on staging. Press Open, try it, tick it off.
-- **New project**, **New ticket page** and **Delete** a diagram are in the panel itself. A deleted diagram is only put aside, and Claude can bring it back.
+- **New project**, **New ticket page** and **Delete** a diagram are in the panel itself. Before a diagram is deleted you are asked whether to save a copy to your Downloads folder, a page that opens in any browser. A deleted diagram is only put aside, and Claude can bring it back.
 
 There is no second Claude at work: the mod saves the pages as they are drawn and copies changes to the panel, so it adds nothing to your usage. If you also keep tickets in Notion, Jira, Asana or Linear, Claude updates those as well when they are connected.
 

@@ -242,13 +242,13 @@
     if (solid && frame) frame.style.height = `${Math.max(400, innerHeight - 150)}px`
     frame?.contentWindow?.postMessage({ solid, high: innerHeight - 236 }, '*')
   }
+  const pageOf = one => (SOLID.test(one.code) ? SHELL.page.replace('</body>', () => `<script>${SHELL.solid}<\/script></body>`) : SHELL.page).split('%%CODE%%').join(one.code).split('"%%EDITS%%"').join(JSON.stringify(one.edits ?? {}).replace(/</g, '\\u003c'))
   const frameFor = one => {
     const mark = `${one.id}@${one.stamp}`
     if (frame?.dataset.mark === mark) return frame
     const made = el('iframe', { class: 'frame', sandbox: 'allow-scripts', title: 'Diagram', 'data-mark': mark, onload: dress })
     made.style.height = '420px'
-    const solid = SOLID.test(one.code)
-    made.srcdoc = (solid ? SHELL.page.replace('</body>', () => `<script>${SHELL.solid}<\/script></body>`) : SHELL.page).split('%%CODE%%').join(one.code).split('"%%EDITS%%"').join(JSON.stringify(one.edits ?? {}).replace(/</g, '\\u003c'))
+    made.srcdoc = pageOf(one)
 
     return made
   }
@@ -279,18 +279,38 @@
       ['on', 'off'].includes(frame?.dataset.solid) && frame.dataset.mark === `${one.id}@${one.stamp}` && el('span', { class: 'pair', role: 'group', 'aria-label': 'View' }, [['Solid', 'on'], ['Flat', 'off']].map(([name, at]) => el('button', { class: 'sc-btn xs', 'aria-pressed': String(frame.dataset.solid === at), onclick: () => view(at === 'on') }, name))),
       el('button', { class: 'sc-btn xs', onclick: () => talk(`About the diagram "${d.page}": `) }, icon('message'), 'Talk about it'),
       state.sure === one.id
-        ? [el('span', { class: 'sc-badge danger' }, d.versions.length > 1 ? 'Delete this version?' : 'Delete this diagram?'), el('button', { class: 'sc-btn xs', onclick: () => forget(one, d) }, 'Delete'), el('button', { class: 'sc-btn xs', onclick: () => { state.sure = ''; draw() } }, 'Cancel')]
-        : el('button', { class: 'sc-btn xs', onclick: () => { state.sure = one.id; draw() } }, icon('trash'), 'Delete'))]
+        ? [el('span', { class: 'sc-badge danger' }, d.versions.length > 1 ? 'Delete this version? Save a copy first?' : 'Delete this diagram? Save a copy first?'), el('button', { class: 'sc-btn solid xs', onclick: () => saveCopy(one, d).then(saved => saved && forget(one, d, true)) }, icon('download'), 'Save, then delete'), el('button', { class: 'sc-btn danger xs', onclick: () => forget(one, d) }, icon('trash'), 'Delete'), el('button', { class: 'sc-btn xs', onclick: () => { state.sure = ''; draw() } }, 'Cancel')]
+        : el('button', { class: 'sc-btn danger xs', onclick: () => { state.sure = one.id; draw() } }, icon('trash'), 'Delete'))]
   }
 
+  // A copy for the person's Downloads folder: one page that opens in any browser, with its pictures and controls inside it.
+  const saveCopy = async (one, d) => {
+    const filename = `${`${here().project} ${d.page}`.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'Diagram'}.html`
+    const data = pageOf(one)
+    try {
+      const downloads = await window.claude?.use?.('downloads')
+      if (downloads) await downloads.save({ filename, data })
+      else {
+        const href = URL.createObjectURL(new Blob([data], { type: 'text/html' }))
+        el('a', { href, download: filename }).click()
+        setTimeout(() => URL.revokeObjectURL(href), 10000)
+      }
+
+      return true
+    } catch {
+      toast('It was not saved, so nothing was deleted.')
+
+      return false
+    }
+  }
   // A diagram is put aside on the computer, where Claude can bring it back; the request waits here until the mod reads it.
-  const forget = (one, d) => {
+  const forget = (one, d, saved = false) => {
     state.sure = ''
     state.shown = ''
     const key = [...drawings].find(([, each]) => each === one)?.[0]
     if (key) drawings.delete(key)
     write(`requests/${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, { delete: one.id, at: Date.now() }, 'set')
-    toast('Deleted. Ask Claude to bring it back if you need it.')
+    toast(saved ? 'Saved to your Downloads folder, and deleted here.' : 'Deleted. Ask Claude to bring it back if you need it.')
     if (d.versions.length > 1) draw()
     else go(here().project)
   }

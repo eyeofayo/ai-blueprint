@@ -121,3 +121,11 @@ test('it opens by itself beside the chat, once, when the project has something t
   await settle()
   expect(panes).toEqual(['artifact'])
 })
+
+test('a diagram can be saved to the Downloads folder before it is deleted', async ($, on) => {
+  const files = beneath(on)
+  files.set(`${at}/items/1~order_flow.html`, '<b>Pay</b>')
+  const ran = await $.tool.call({ tool: 'mcp__scaffolding-blueprint__drawings', action: 'save', drawing: 'order flow' } as never)
+  expect(JSON.stringify(ran)).toContain('Saved')
+  expect([...files].find(([path]) => path.startsWith('C:/Users/me/Downloads/'))?.[1]).toBe('<b>Pay</b>')
+})
