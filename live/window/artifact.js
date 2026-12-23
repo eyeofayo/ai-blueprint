@@ -475,6 +475,7 @@
     }
     let parts = 0
     let soon = 0
+    let drawn = ''
     const heard = () => {
       parts += 1
       clearTimeout(soon)
@@ -483,6 +484,10 @@
       soon = setTimeout(() => {
         // The first time here nothing is marked as new: only what comes after today's visit is.
         if (!marks.since) { marks.since = Date.now(); remember() }
+        // The storage may say the same thing again: the page is drawn anew only when something in it changed.
+        const now = JSON.stringify([[...tickets], [...drawings], plan])
+        if (now === drawn) return
+        drawn = now
         refresh()
       }, 60)
     }
