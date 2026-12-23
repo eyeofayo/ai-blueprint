@@ -54,13 +54,15 @@ test('a ticket keeps what was asked, the advice, and the answers given on it', a
   await $.session.start({ cwd: 'D:/work', surface: 'desktop', isInteractive: true })
   const call = (changes: object[]) => $.tool.call({ tool: 'mcp__scaffolding-blueprint__tickets', changes } as never)
   const decisions = [{ ask: 'Which day?', options: ['Friday', 'Saturday'], pick: 'Saturday', why: 'More people come.' }]
-  await call([{ add: { title: 'Open the shop', you: true, asked: 'Open this month.', advice: 'A Saturday.', decisions, points: [{ text: 'Order cups', who: 'claude' }, { text: 'Pay the rent', who: 'you' }] } }])
+  await call([{ add: { title: 'Open the shop', you: true, asked: 'Open this month.', advice: 'A Saturday.', decisions, points: [{ text: 'Order cups', who: 'claude' }, { text: 'Pay the rent', who: 'you', link: 'http://localhost:3000/rent' }, { text: 'Not a page', who: 'you', link: 'javascript:alert(1)' }] } }])
   await call([{ set: 'shop', decisions: [{ ...decisions[0], answer: 'Friday' }] }])
   await call([{ set: 'shop', decisions }])
   const ticket = JSON.parse(files.get(`${at}/board.json`) ?? '{}').tickets[0]
   expect(ticket.asked).toBe('Open this month.')
   expect(ticket.decisions[0].answer).toBe('Friday')
   expect(ticket.points[1].who).toBe('you')
+  expect(ticket.points[1].link).toBe('http://localhost:3000/rent')
+  expect(ticket.points[2].link).toBe(undefined)
   expect(JSON.stringify(await call([]))).toContain('The user chose: Friday')
 })
 
@@ -97,4 +99,25 @@ test('an older copy of the mod leaves a newer copy\'s page alone', async () => {
 test('a document is not sent again because its fields came back in another order', async () => {
   expect(hashOf({ id: 1, log: [[1, 'ready']], title: 'One' })).toBe(hashOf({ title: 'One', log: [[1, 'ready']], id: 1 }))
   expect(hashOf({ id: 1, log: [[1, 'ready']] })).not.toBe(hashOf({ id: 1, log: [[1, 'done']] }))
+})
+
+test('it opens by itself beside the chat, once, when the project has something to show', async ($, on) => {
+  const panes: unknown[] = []
+  on('tool.call', { tool: 'mcp__ccd_view__show_pane' } as never, (_, e) => {
+    panes.push((e as { pane?: string }).pane)
+
+    return { result: 'shown' } as never
+  })
+  const files = beneath(on)
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
+  on('store.get', () => ({ value: 3 }) as never)
+  const settle = async () => { for (let turn = 0; turn < 400; turn += 1) await Promise.resolve() }
+  files.set(`${at}/artifact.json`, JSON.stringify({ slug: 'a', page: 'x', docs: {} }))
+  await $.session.start({ cwd: 'D:/work', surface: null, isInteractive: false })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await settle()
+  expect(panes.length).toBe(0)
+  for (const title of ['Order the beans', 'Pay the rent']) await $.tool.call({ tool: 'mcp__scaffolding-blueprint__tickets', changes: [{ add: { title } }] } as never)
+  await settle()
+  expect(panes).toEqual(['artifact'])
 })

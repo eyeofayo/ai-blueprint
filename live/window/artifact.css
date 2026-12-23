@@ -71,6 +71,11 @@ button.more:hover{background:var(--bg-neutral)}
 .choice:hover{background:var(--bg-neutral)}.choice span:nth-child(2){flex:1}.choice i{font-size:18px}
 .choice[aria-pressed=true]{border-color:var(--fill-accent);background:var(--bg-accent)}.choice[aria-pressed=true] i{color:var(--text-accent)}
 .step{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;padding:5px 2px;font-size:14px}
+.steprow{display:flex;gap:8px;align-items:flex-start}
+.steprow .step{flex:1;min-width:0}
+.open{flex:none;margin-top:3px;text-decoration:none}
+.card .do{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:8px;font-size:12px}
+.card .do .open{margin-top:0}
 .step i{font-size:18px;color:var(--text-muted);margin-top:1px}
 .step.on i{color:var(--text-success)}
 .step.on span{color:var(--text-secondary);text-decoration:line-through}

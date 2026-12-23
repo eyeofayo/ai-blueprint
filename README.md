@@ -2,15 +2,16 @@
 
 A planner that sits beside your chat with Claude. What you and Claude talk about is kept as a board of tickets and a page for every diagram, so you, and the next chat, can see where a project stands without reading back through the text.
 
-Press **Scaffolding Blueprint** above the message box (or type `/scaffolding`). It opens in the Claude desktop app's Artifacts panel, as a private page only you can see.
+It opens by itself in the Claude desktop app, in the side panel beside your chat, when a session starts in a project that has diagrams or tickets, and otherwise with the first one Claude makes. It is a private page only you can see. The button **Scaffolding Blueprint** above the message box (or `/scaffolding`) brings it back, and one setting of the mod turns off opening by itself.
 
-**Keep it in view.** Right-click its tab and choose **Move to new window** for a window of its own, or **Move to** and the left side to have it left of the chat. It stays there while you browse and test, and opening it again leaves it where you put it. Under **Window options** a window can also be kept on top.
+**On the left.** The app lets only you move a panel: right-click its tab, then **Move to** and the left side, and it sits between your sessions and the chat, and stays there while you browse and test.
 
 - **Projects** run down the left. Each has a board of six stages: Design, Ready, Building, Testing, Waiting and Done. Drag a card to move it.
 - **Every ticket says what it needs**: what you asked for, what Claude recommends, each decision with its choices as buttons, your steps and Claude’s. A card that needs you carries a red badge with how much is left to decide and to do. What you press or write there, Claude reads at the end of the next turn.
 - **Everything Claude draws is a page**, listed in the round button at the bottom left: diagrams under one heading, cards and tables to read under another. Drawn again, it replaces the page and the earlier version stays behind it.
 - **Diagrams in solid lines.** A flow, tree, stack of layers, bar chart or timeline opens on its page as a line drawing you can turn, move and zoom; press a part to read about it, or press Flat for the drawing as it was in the chat. It is drawn only on that page and only moves when you move it, so it stays light.
 - **What's on the page** runs down the right: how many cards sit in each stage, what waits on you, the newest diagrams.
+- **Open buttons.** A step you have to do carries a link straight to the page where you do it, on the server you are running or on staging. Press Open, try it, tick it off.
 - **New project**, **New ticket page** and **Delete** a diagram are in the panel itself. A deleted diagram is only put aside, and Claude can bring it back.
 
 There is no second Claude at work: the mod saves the pages as they are drawn and copies changes to the panel, so it adds nothing to your usage. If you also keep tickets in Notion, Jira, Asana or Linear, Claude updates those as well when they are connected.

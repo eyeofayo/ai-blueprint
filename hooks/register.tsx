@@ -61,6 +61,7 @@ const onBoard = async ($: EngineInterface, change: Record<string, unknown>) => {
   if (ticket) await $.fs.write(`${folder}/board.json`, JSON.stringify(board, null, 1))
   await refresh($)
   if (ticket) void sync($)
+  void openByItself($).catch(() => undefined)
 
   return { ticket, board }
 }
@@ -98,6 +99,7 @@ const keep = async ($: EngineInterface, title: string, code: string) => {
   await $.fs.write(`${folder}/items/${Date.now()}~${nameOf(title)}.html`, drawingPage(code, {}, await $.session.id()))
   await refresh($)
   void sync($)
+  void openByItself($).catch(() => undefined)
 }
 
 const edit = async ($: EngineInterface, id: string, change: (edits: Edits) => void) => {
@@ -225,22 +227,35 @@ const sync = ($: EngineInterface, create = false) => {
 
   return syncing.catch(() => undefined)
 }
-const openPlanner = async ($: EngineInterface, page = '') => {
+// In the app's own side panel. Only the person can move a panel, so the first few openings say how; it stays where they put it.
+const inPanel = async ($: EngineInterface) => {
   const ready = await loadSynced($, await folderOf($))
-  const synced = ready ?? (await sync($, true))
-  if (synced) {
-    const shown = (await $.tool.call({ tool: 'mcp__ccd_view__show_pane', pane: 'artifact' } as never).catch(() => undefined)) as { deny?: string; isError?: boolean } | undefined
-    if (shown && shown.deny === undefined && !shown.isError) {
-      // Only the person can move a panel, so the first few openings say how; after that it stays where they put it.
-      const told = Number((await $.store.get('window').catch(() => 0)) ?? 0)
-      if (told < 3) await $.store.set('window', told + 1).catch(() => undefined)
-      $.ui.toast(told < 3 ? 'To keep Scaffolding Blueprint in view, right-click its tab: Move to new window, or Move to and pick the left side. It stays there.' : 'Scaffolding Blueprint is in the Artifacts panel, or in the window you moved it to.', { timeoutMs: told < 3 ? 12000 : 4000 })
-      if (ready) void sync($)
-
-      return
-    }
+  if (!(ready ?? (await sync($, true)))) return false
+  const shown = (await $.tool.call({ tool: 'mcp__ccd_view__show_pane', pane: 'artifact' } as never).catch(() => undefined)) as { deny?: string; isError?: boolean } | undefined
+  if (!shown || shown.deny !== undefined || shown.isError) return false
+  const told = Number((await $.store.get('window').catch(() => 0)) ?? 0)
+  if (told < 3) {
+    await $.store.set('window', told + 1).catch(() => undefined)
+    $.ui.toast('To have Scaffolding Blueprint left of the chat, right-click its tab, then Move to and the left side. It stays there.', { timeoutMs: 12000 })
   }
-  await openLive($, page)
+  if (ready) void sync($)
+
+  return true
+}
+const openPlanner = async ($: EngineInterface, page = '') => {
+  if (!(await inPanel($))) await openLive($, page)
+}
+// By itself, once for each session a person looks at, as soon as its project has something to show: at the start, or with
+// its first diagram or ticket. Never in a worktree, and never where the app has no side panel.
+let byItself = true
+let seen = false
+let opened = false
+const openByItself = async ($: EngineInterface) => {
+  if (!byItself || !seen || opened) return
+  const { list, board } = await refresh($)
+  if (opened || (!list.length && !board.tickets.length) || /\/\.claude\/worktrees\//.test(slash(await $.session.root()))) return
+  opened = true
+  for (let tries = 0; tries < 5 && !(await inPanel($)); tries += 1) await $.clock.sleep(2000)
 }
 
 // One small server for the session, started the first time the window is opened.
@@ -364,7 +379,8 @@ const onDrawing = async ($: EngineInterface, asked: Asked): Promise<string> => {
   return `Done in "${one.title}".`
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  byItself = options?.['opens'] !== 'Only when I press its button'
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'scaffolding', description: 'Open Scaffolding Blueprint beside the chat: your projects, their tickets and diagrams' })
     await $.tool.register({
@@ -391,7 +407,7 @@ export const register: Register = on => {
       name: 'tickets',
       title: 'Tickets',
       description:
-        'Keeps the project’s ticket board, shown in Scaffolding Blueprint beside the chat under each project. Keep it true as you work, without being asked: add a ticket when work is agreed or held, move it when it starts, waits or is done. Stages: design (being worked out; every decision lives here), ready (agreed, not started: the bubble), building, testing (being validated and tested), waiting (on someone else), done. Set you: true on any ticket that needs the user’s input or action, and false once it no longer does; reply is what the user wrote back from the planner, so read it and act on it. changes is a list, each { add: { title, state, you, asked, advice, decisions, points, note, group, page, due, drawings } }, { set: title or number, and any of the same } or { drop: title or number }; due is YYYY-MM-DD, group the project (it makes that project’s pages in the planner), page a ticket page of that project when it belongs on one, asked what the user asked for, in plain words close to their own; advice what you recommend and why; decisions every choice the user has to make, each { ask, options, pick: the option you recommend, why }, the whole list every time, all of them on the ticket so none is only in the chat, with the user’s answer kept in answer; points the steps it takes, each { text, done, who: you (the user) or claude }, the whole list every time, the user’s exact enough to follow; note where it stands now. A ticket that waits on the user must say what is wanted by itself: asked, advice, and its decisions or their steps. Titles say what the thing is to someone who has not followed the work; drawings the names of the drawings that belong to it: link the decision card to its ticket, so each can be reviewed and decided in its own view. With no changes it answers the board. This board is only the picture beside the chat: if the user also keeps tickets in another tool you are connected to (Notion, Jira, Asana, Linear or any other), update those too whenever you change this board, in the same turn.',
+        'Keeps the project’s ticket board, shown in Scaffolding Blueprint beside the chat under each project. Keep it true as you work, without being asked: add a ticket when work is agreed or held, move it when it starts, waits or is done. Stages: design (being worked out; every decision lives here), ready (agreed, not started: the bubble), building, testing (being validated and tested), waiting (on someone else), done. Set you: true on any ticket that needs the user’s input or action, and false once it no longer does; reply is what the user wrote back from the planner, so read it and act on it. changes is a list, each { add: { title, state, you, asked, advice, decisions, points, note, group, page, due, drawings } }, { set: title or number, and any of the same } or { drop: title or number }; due is YYYY-MM-DD, group the project (it makes that project’s pages in the planner), page a ticket page of that project when it belongs on one, asked what the user asked for, in plain words close to their own; advice what you recommend and why; decisions every choice the user has to make, each { ask, options, pick: the option you recommend, why }, the whole list every time, all of them on the ticket so none is only in the chat, with the user’s answer kept in answer; points the steps it takes, each { text, done, who: you (the user) or claude, link }, the whole list every time, the user’s exact enough to follow; link is the address where the step is done, drawn as an Open button: give one to every step of the user’s that happens on a page, straight to the exact page and tab, not the home page, on the development server that is running (such as http://localhost:3000/settings), else on staging or the live site, and keep the text to what to do and look at there (“Press Export and open the file”, not “Open the app, go to settings…”); check that the address answers before you give it, and never put a key or password in it; note where it stands now. A ticket that waits on the user must say what is wanted by itself: asked, advice, and its decisions or their steps. Titles say what the thing is to someone who has not followed the work; drawings the names of the drawings that belong to it: link the decision card to its ticket, so each can be reviewed and decided in its own view. With no changes it answers the board. This board is only the picture beside the chat: if the user also keeps tickets in another tool you are connected to (Notion, Jira, Asana, Linear or any other), update those too whenever you change this board, in the same turn.',
       searchHint: 'ticket board bubble backlog plan todo timeline status',
       inputSchema: { type: 'object', properties: { changes: { type: 'array', items: { type: 'object' } } } },
     })
@@ -407,6 +423,12 @@ export const register: Register = on => {
 
     return next(e)
   })
+  on('session.attach', async ($, e, next) => {
+    if (e.surface === 'desktop') seen = true
+    void openByItself($).catch(() => undefined)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   on('command.run', { command: 'scaffolding' }, async $ => {
     const { list, board } = await refresh($)

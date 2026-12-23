@@ -1,6 +1,6 @@
 {
   "name": "scaffolding-blueprint",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "description": "Scaffolding Blueprint, beside your chat: projects, plans, tickets and every diagram as a page of its own, kept as you talk",
   "types": "./types/index.d.ts",
   "author": {
@@ -8,5 +8,17 @@
     "url": "https://scaffolding.one"
   },
   "license": "CC-BY-NC-4.0",
-  "repository": "https://github.com/eyeofayo/scaffolding-blueprint"
+  "repository": "https://github.com/eyeofayo/scaffolding-blueprint",
+  "userConfig": {
+    "opens": {
+      "type": "string",
+      "title": "When Scaffolding Blueprint opens",
+      "description": "By itself beside the chat when a session starts, or only when you press its button",
+      "options": [
+        "By itself",
+        "Only when I press its button"
+      ],
+      "default": "By itself"
+    }
+  }
 }

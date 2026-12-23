@@ -52,6 +52,15 @@ const decisionsOf = (list, was = []) => list.map(one => {
 
   return { ask, options, ...(pick && { pick }), ...(text(one?.why, 400) && { why: text(one.why, 400) }), ...(answer && { answer }) }
 }).filter(one => one.ask).slice(0, 12)
+/** Where a step is done: a page on the web or on this computer's own server, never anything else. */
+const linkOf = value => {
+  try {
+    const url = new URL(String(value ?? '').trim())
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href.slice(0, 600) : ''
+  } catch {
+    return ''
+  }
+}
 /** Whose step it is: said by "who", or by how older steps were written. */
 export const whoOf = point => point.who ?? (/^claude\b|\((claude|agent)[^)]*\)\s*$/i.test(point.text) ? 'claude' : 'you')
 
@@ -66,7 +75,7 @@ export const changeBoard = (board, change, now = Date.now()) => {
     ...(from.group !== undefined && { group: text(from.group, 40) }),
     ...(from.page !== undefined && { page: text(from.page, 60) }),
     ...(from.due !== undefined && { due: day(from.due) }),
-    ...(Array.isArray(from.points) && { points: from.points.map(one => ({ text: text(one?.text ?? one, 240), done: one?.done === true, ...(['you', 'claude'].includes(one?.who) && { who: one.who }) })).filter(one => one.text).slice(0, 30) }),
+    ...(Array.isArray(from.points) && { points: from.points.map(one => ({ text: text(one?.text ?? one, 240), done: one?.done === true, ...(['you', 'claude'].includes(one?.who) && { who: one.who }), ...(linkOf(one?.link) && { link: linkOf(one.link) }) })).filter(one => one.text).slice(0, 30) }),
     ...(from.you !== undefined && { you: from.you === true }),
     ...(from.reply !== undefined && { reply: String(from.reply ?? '').trim().slice(0, 4000) }),
     ...(Array.isArray(from.drawings) && { drawings: [...new Set(from.drawings.map(String))].filter(id => /^\d+~/.test(id)).slice(0, 20) }),

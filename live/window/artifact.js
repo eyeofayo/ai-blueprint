@@ -120,6 +120,9 @@
     const act = (t.points ?? []).filter(p => !p.done && whoOf(p) === 'you').length
     return [decide && `${decide} to decide`, act && `${act} to do`].filter(Boolean).join(', ')
   }
+  // A step's own page: opened beside the planner, so the step can be done at once.
+  const openLink = (p, name = 'Open') => /^https?:\/\//i.test(p?.link ?? '') && el('a', { class: 'sc-btn xs open', href: p.link, target: '_blank', rel: 'noopener noreferrer', title: p.link, 'aria-label': `Open the page for: ${p.text}`, onpointerdown: e => e.stopPropagation(), onclick: e => e.stopPropagation(), onkeydown: e => e.stopPropagation() }, name, icon('external-link'))
+  const nextLink = t => (t.you && t.state !== 'done' ? (t.points ?? []).find(p => !p.done && p.link && whoOf(p) === 'you') : undefined)
   const steps = t => (t.points?.length > 0 ? `${t.points.filter(p => p.done).length} of ${t.points.length}` : '')
 
   const projectButton = p => el('button', { class: 'proj', 'aria-current': String(here().project === p), onclick: () => go(p) },
@@ -191,6 +194,7 @@
         t.you && t.state !== 'done' && youBadge(e => { e.stopPropagation(); openPeek(t, true) }),
         t.you && t.state !== 'done' && needs(t) && el('span', { class: 'needs' }, needs(t)),
         project === ALL && t.group && el('span', { class: 'sc-badge' }, t.group)),
+      nextLink(t) && el('span', { class: 'do' }, el('span', {}, nextLink(t).text), openLink(nextLink(t))),
       t.points?.length > 0 && el('span', { class: 'steps' }, el('span', { class: 'sc-bar', style: `--c:var(${LOOK[t.state][2]})` }, el('b', { style: `width:${Math.round(done / t.points.length * 100)}%` })), `${done} of ${t.points.length}`))
     dragAble(card, t)
 
@@ -438,7 +442,7 @@
     const stepsOf = (who, name) => {
       const mine = (t.points ?? []).map((p, i) => [p, i]).filter(([p]) => whoOf(p) === who)
       return mine.length > 0 && part(`${name}, ${mine.filter(([p]) => p.done).length} of ${mine.length} done`,
-        mine.map(([p, i]) => el('button', { class: `step${p.done ? ' on' : ''}`, role: 'checkbox', 'aria-checked': String(!!p.done), onclick: () => change(t, { points: t.points.map((each, at) => (at === i ? { ...each, done: !each.done } : each)) }) }, icon(p.done ? 'square-check' : 'square'), el('span', {}, p.text))))
+        mine.map(([p, i]) => el('div', { class: 'steprow' }, el('button', { class: `step${p.done ? ' on' : ''}`, role: 'checkbox', 'aria-checked': String(!!p.done), onclick: () => change(t, { points: t.points.map((each, at) => (at === i ? { ...each, done: !each.done } : each)) }) }, icon(p.done ? 'square-check' : 'square'), el('span', {}, p.text)), openLink(p))))
     }
     const reply = el('textarea', { id: `reply-${t.id}`, 'data-id': t.id, placeholder: 'Write your answer, or what you did' })
     reply.value = draft ?? t.reply ?? ''
