@@ -4,6 +4,8 @@ A planner that sits beside your chat with Claude. What you and Claude talk about
 
 Press **Scaffolding Blueprint** above the message box (or type `/scaffolding`). It opens in the Claude desktop app's Artifacts panel, as a private page only you can see.
 
+**Keep it in view.** Right-click its tab and choose **Move to new window** for a window of its own, or **Move to** and the left side to have it left of the chat. It stays there while you browse and test, and opening it again leaves it where you put it. Under **Window options** a window can also be kept on top.
+
 - **Projects** run down the left. Each has a board of six stages: Design, Ready, Building, Testing, Waiting and Done. Drag a card to move it.
 - **Every ticket says what it needs**: what you asked for, what Claude recommends, each decision with its choices as buttons, your steps and Claude’s. A card that needs you carries a red badge with how much is left to decide and to do. What you press or write there, Claude reads at the end of the next turn.
 - **Everything Claude draws is a page**, listed in the round button at the bottom left: diagrams under one heading, cards and tables to read under another. Drawn again, it replaces the page and the earlier version stays behind it.

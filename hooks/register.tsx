@@ -231,7 +231,10 @@ const openPlanner = async ($: EngineInterface, page = '') => {
   if (synced) {
     const shown = (await $.tool.call({ tool: 'mcp__ccd_view__show_pane', pane: 'artifact' } as never).catch(() => undefined)) as { deny?: string; isError?: boolean } | undefined
     if (shown && shown.deny === undefined && !shown.isError) {
-      $.ui.toast('Scaffolding Blueprint is in the Artifacts panel beside the chat.')
+      // Only the person can move a panel, so the first few openings say how; after that it stays where they put it.
+      const told = Number((await $.store.get('window').catch(() => 0)) ?? 0)
+      if (told < 3) await $.store.set('window', told + 1).catch(() => undefined)
+      $.ui.toast(told < 3 ? 'To keep Scaffolding Blueprint in view, right-click its tab: Move to new window, or Move to and pick the left side. It stays there.' : 'Scaffolding Blueprint is in the Artifacts panel, or in the window you moved it to.', { timeoutMs: told < 3 ? 12000 : 4000 })
       if (ready) void sync($)
 
       return
