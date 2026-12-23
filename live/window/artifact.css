@@ -52,7 +52,7 @@ button.more:hover{background:var(--bg-neutral)}
 .link small{display:block;color:var(--text-secondary);font-size:12px}
 .diagram{min-height:340px;display:flex;align-items:center;justify-content:center;color:var(--text-secondary);text-align:center;border-style:dashed}
 .peekshade{position:fixed;inset:0;background:color-mix(in srgb,var(--shade) 60%,transparent);z-index:20}
-.peek{position:fixed;top:8px;right:8px;bottom:8px;width:min(420px,calc(100% - 16px));z-index:21;overflow:auto;padding:16px 18px 24px;border:1px solid var(--border);border-radius:0;background:var(--surface-2);box-shadow:0 14px 28px -10px var(--shade)}
+.peek{position:fixed;top:8px;right:8px;bottom:8px;width:min(480px,calc(100% - 16px));z-index:21;overflow:auto;padding:16px 18px 24px;border:1px solid var(--border);border-radius:0;background:var(--surface-2);box-shadow:0 14px 28px -10px var(--shade)}
 .peekhead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .peekhead .x{margin-left:auto;width:30px;padding:0}
 .peek h2{font-size:16px;font-weight:600;margin:4px 0 12px;line-height:1.3}
@@ -61,6 +61,15 @@ button.more:hover{background:var(--bg-neutral)}
 .stagepick{display:flex;flex-wrap:wrap;gap:6px}
 .stagepick button{opacity:.55}.stagepick button[aria-pressed=true]{opacity:1;box-shadow:0 0 0 1.5px currentColor}
 .note{white-space:pre-wrap;color:var(--text-secondary);font-size:13px;margin:12px 0}
+.part{margin:16px 0}.part>.label{margin:0 0 6px}
+.say{white-space:pre-wrap;font-size:14px;line-height:1.5;margin:0}
+.needs{font-size:12px;color:var(--text-primary)}
+.decide{border:1px solid var(--border);padding:12px;margin-top:8px}
+.decide>b{display:block;font-size:14px;font-weight:500;line-height:1.4}
+.decide .why{display:block;font-size:13px;color:var(--text-secondary);margin-top:4px}
+.choice{display:flex;gap:8px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:8px 10px;border:1px solid var(--border-stronger);font-size:14px;line-height:1.35}
+.choice:hover{background:var(--bg-neutral)}.choice span:nth-child(2){flex:1}.choice i{font-size:18px}
+.choice[aria-pressed=true]{border-color:var(--fill-accent);background:var(--bg-accent)}.choice[aria-pressed=true] i{color:var(--text-accent)}
 .step{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;padding:5px 2px;font-size:14px}
 .step i{font-size:18px;color:var(--text-muted);margin-top:1px}
 .step.on i{color:var(--text-success)}
@@ -80,6 +89,7 @@ button.more:hover{background:var(--bg-neutral)}
 .menu .ext:hover{background:var(--bg-neutral);color:var(--text-accent)}
 .menu .ext i:last-child{margin-left:auto}
 .only-narrow{display:none}
+.label.apart{margin-top:16px}
 #left{display:flex;flex-direction:column}
 .sheets{display:flex;margin-top:auto;padding-top:16px}.sheets .sc-btn{flex:1}
 .menu .sheets{padding:12px 0 16px}

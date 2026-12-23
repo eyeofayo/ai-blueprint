@@ -42,15 +42,31 @@ export const findTicket = (board, name) => {
   return near.length === 1 ? near[0] : undefined
 }
 
+// What the user decides on a ticket: each question with its choices, the one Claude recommends, and the user's answer. An answer
+// given stays when the list is written again without it.
+const decisionsOf = (list, was = []) => list.map(one => {
+  const ask = text(one?.ask, 240)
+  const options = [...new Set((Array.isArray(one?.options) ? one.options : []).map(each => text(each, 120)).filter(Boolean))].slice(0, 6)
+  const pick = options.find(each => each === text(one?.pick, 120))
+  const answer = text(one?.answer ?? was.find(each => each.ask === ask)?.answer, 400)
+
+  return { ask, options, ...(pick && { pick }), ...(text(one?.why, 400) && { why: text(one.why, 400) }), ...(answer && { answer }) }
+}).filter(one => one.ask).slice(0, 12)
+/** Whose step it is: said by "who", or by how older steps were written. */
+export const whoOf = point => point.who ?? (/^claude\b|\((claude|agent)[^)]*\)\s*$/i.test(point.text) ? 'claude' : 'you')
+
 /** One change to the board: `{ add: ticket }`, `{ set: name, ...fields }`, `{ drop: name }`, or `{ review: drawing, verdict, note }`, the person's decision on a drawing. Answers what changed, or undefined. */
 export const changeBoard = (board, change, now = Date.now()) => {
-  const fields = from => ({
+  const fields = (from, was) => ({
     ...(from.title !== undefined && text(from.title, 120) && { title: text(from.title, 120) }),
     ...(from.note !== undefined && { note: String(from.note ?? '').trim().slice(0, 2000) }),
+    ...(from.asked !== undefined && { asked: String(from.asked ?? '').trim().slice(0, 1500) }),
+    ...(from.advice !== undefined && { advice: String(from.advice ?? '').trim().slice(0, 1500) }),
+    ...(Array.isArray(from.decisions) && { decisions: decisionsOf(from.decisions, was?.decisions) }),
     ...(from.group !== undefined && { group: text(from.group, 40) }),
     ...(from.page !== undefined && { page: text(from.page, 60) }),
     ...(from.due !== undefined && { due: day(from.due) }),
-    ...(Array.isArray(from.points) && { points: from.points.map(one => ({ text: text(one?.text ?? one, 240), done: one?.done === true })).filter(one => one.text).slice(0, 30) }),
+    ...(Array.isArray(from.points) && { points: from.points.map(one => ({ text: text(one?.text ?? one, 240), done: one?.done === true, ...(['you', 'claude'].includes(one?.who) && { who: one.who }) })).filter(one => one.text).slice(0, 30) }),
     ...(from.you !== undefined && { you: from.you === true }),
     ...(from.reply !== undefined && { reply: String(from.reply ?? '').trim().slice(0, 4000) }),
     ...(Array.isArray(from.drawings) && { drawings: [...new Set(from.drawings.map(String))].filter(id => /^\d+~/.test(id)).slice(0, 20) }),
@@ -77,7 +93,7 @@ export const changeBoard = (board, change, now = Date.now()) => {
   if (!ticket) return undefined
   if (change.drop !== undefined) board.tickets = board.tickets.filter(one => one !== ticket)
   else {
-    Object.assign(ticket, fields(change))
+    Object.assign(ticket, fields(change, ticket))
     const stage = stageOf(change.state)
     if (OLD[change.state] && change.you === undefined) ticket.you = true
     if (stage && stage !== ticket.state) {
@@ -93,7 +109,7 @@ export const boardText = board =>
   STATES.map(([kind, name]) => {
     const list = board.tickets.filter(one => one.state === kind)
 
-    return list.length ? `${name}:\n${list.map(one => `- #${one.id} ${one.title}${one.group ? ` (${one.group})` : ''}${one.you && one.state !== 'done' ? ' [waiting on you]' : ''}${one.due ? `, due ${one.due}` : ''}${one.note ? `: ${one.note}` : ''}${one.reply ? `\n  The user answered: ${one.reply}` : ''}${(one.points || []).map(point => `\n  - [${point.done ? 'x' : ' '}] ${point.text}`).join('')}`).join('\n')}` : ''
+    return list.length ? `${name}:\n${list.map(one => `- #${one.id} ${one.title}${one.group ? ` (${one.group})` : ''}${one.you && one.state !== 'done' ? ' [waiting on you]' : ''}${one.due ? `, due ${one.due}` : ''}${one.note ? `: ${one.note}` : ''}${one.reply ? `\n  The user answered: ${one.reply}` : ''}${(one.decisions || []).map(each => `\n  - Decision: ${each.ask} ${each.answer ? `The user chose: ${each.answer}` : '(not answered)'}`).join('')}${(one.points || []).map(point => `\n  - [${point.done ? 'x' : ' '}] ${point.text}`).join('')}`).join('\n')}` : ''
   })
     .filter(Boolean)
     .join('\n\n') || 'No tickets yet.'

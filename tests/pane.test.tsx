@@ -49,6 +49,21 @@ test('a ticket Claude adds is kept, and moves when told', async ($, on) => {
   expect(files.get(`${at}/board.json`)).toContain('Order the beans')
 })
 
+test('a ticket keeps what was asked, the advice, and the answers given on it', async ($, on) => {
+  const files = beneath(on)
+  await $.session.start({ cwd: 'D:/work', surface: 'desktop', isInteractive: true })
+  const call = (changes: object[]) => $.tool.call({ tool: 'mcp__scaffolding-blueprint__tickets', changes } as never)
+  const decisions = [{ ask: 'Which day?', options: ['Friday', 'Saturday'], pick: 'Saturday', why: 'More people come.' }]
+  await call([{ add: { title: 'Open the shop', you: true, asked: 'Open this month.', advice: 'A Saturday.', decisions, points: [{ text: 'Order cups', who: 'claude' }, { text: 'Pay the rent', who: 'you' }] } }])
+  await call([{ set: 'shop', decisions: [{ ...decisions[0], answer: 'Friday' }] }])
+  await call([{ set: 'shop', decisions }])
+  const ticket = JSON.parse(files.get(`${at}/board.json`) ?? '{}').tickets[0]
+  expect(ticket.asked).toBe('Open this month.')
+  expect(ticket.decisions[0].answer).toBe('Friday')
+  expect(ticket.points[1].who).toBe('you')
+  expect(JSON.stringify(await call([]))).toContain('The user chose: Friday')
+})
+
 test('a drawing takes its place in the planner from its title, and the table of contents says so', async ($, on) => {
   const board = JSON.stringify({ next: 2, tickets: [{ id: 1, title: 'Pick a name', state: 'decide', note: '', group: 'Shop', due: '', at: 1, log: [[1, 'decide']] }] })
   const files = beneath(on, new Map([[`${at}/board.json`, board]]))

@@ -54,6 +54,10 @@
 
     return pages
   }
+  // A diagram is drawn in solid lines, or is a flow of boxes joined by arrows. Everything else Claude draws, cards, tables and
+  // lists, is a page to read and is kept apart from them.
+  const SOLID = /class=["']?sc-solid/
+  const isDiagram = d => SOLID.test(d.versions[0].code) || /<marker[\s>]|marker-end/.test(d.versions[0].code)
   const listsOf = p => (plan.lists ?? []).filter(one => same(one.project, p)).map(one => one.name)
 
   // Where the reader is: a plain #project or #project--page.
@@ -108,6 +112,13 @@
     setTimeout(() => input.focus())
 
     return el('form', { class: 'ask', onclick: e => e.stopPropagation(), onsubmit: e => { e.preventDefault(); const name = input.value.trim().slice(0, 60); state.naming = ''; if (name) done(name); else draw() } }, input, el('button', { class: 'sc-btn solid xs' }, 'Add'))
+  }
+  const whoOf = p => p.who ?? (/^claude\b|\((claude|agent)[^)]*\)\s*$/i.test(p.text) ? 'claude' : 'you')
+  // What a ticket still needs from the reader, in words.
+  const needs = t => {
+    const decide = (t.decisions ?? []).filter(one => !one.answer).length
+    const act = (t.points ?? []).filter(p => !p.done && whoOf(p) === 'you').length
+    return [decide && `${decide} to decide`, act && `${act} to do`].filter(Boolean).join(', ')
   }
   const steps = t => (t.points?.length > 0 ? `${t.points.filter(p => p.done).length} of ${t.points.length}` : '')
 
@@ -178,6 +189,7 @@
       el('span', { class: 't' }, t.title),
       ((t.you && t.state !== 'done') || (project === ALL && t.group)) && el('span', { class: 'meta' },
         t.you && t.state !== 'done' && youBadge(e => { e.stopPropagation(); openPeek(t, true) }),
+        t.you && t.state !== 'done' && needs(t) && el('span', { class: 'needs' }, needs(t)),
         project === ALL && t.group && el('span', { class: 'sc-badge' }, t.group)),
       t.points?.length > 0 && el('span', { class: 'steps' }, el('span', { class: 'sc-bar', style: `--c:var(${LOOK[t.state][2]})` }, el('b', { style: `width:${Math.round(done / t.points.length * 100)}%` })), `${done} of ${t.points.length}`))
     dragAble(card, t)
@@ -231,7 +243,7 @@
     if (frame?.dataset.mark === mark) return frame
     const made = el('iframe', { class: 'frame', sandbox: 'allow-scripts', title: 'Diagram', 'data-mark': mark, onload: dress })
     made.style.height = '420px'
-    const solid = /class=["']?sc-solid/.test(one.code)
+    const solid = SOLID.test(one.code)
     made.srcdoc = (solid ? SHELL.page.replace('</body>', () => `<script>${SHELL.solid}<\/script></body>`) : SHELL.page).split('%%CODE%%').join(one.code).split('"%%EDITS%%"').join(JSON.stringify(one.edits ?? {}).replace(/</g, '\\u003c'))
 
     return made
@@ -367,7 +379,10 @@
       el('div', { class: 'sect' }, el('div', { class: 'label' }, 'On this page'),
         STAGES.map(([s, n]) => { const k = list.filter(t => t.state === s).length; return el('div', { class: 'srow' }, stageBadge(s, n), el('span', { class: 'sc-bar', style: `--c:var(${LOOK[s][2]})` }, el('b', { style: `width:${list.length ? Math.round(k / list.length * 100) : 0}%` })), el('span', {}, String(k))) })),
       el('div', { class: 'sect' }, el('div', { class: 'label' }, youBadge(), ` ${yours.length}`), yours.slice(0, 10).map(t => el('button', { class: 'link', onclick: () => openPeek(t, true) }, t.title, project === ALL && t.group && el('small', {}, t.group)))),
-      project !== ALL && el('div', { class: 'sect' }, el('div', { class: 'label' }, `Diagrams (${diagramsOf(project).length})`), diagramsOf(project).slice(0, 8).map(d => el('button', { class: `link${isNew(project, d) ? ' new' : ''}`, onclick: () => go(project, d.page) }, d.page))))
+      project !== ALL && [['Diagrams', true], ['Pages', false]].map(([name, kind]) => {
+        const mine = diagramsOf(project).filter(d => isDiagram(d) === kind)
+        return mine.length > 0 && el('div', { class: 'sect' }, el('div', { class: 'label' }, `${name} (${mine.length})`), mine.slice(0, 8).map(d => el('button', { class: `link${isNew(project, d) ? ' new' : ''}`, onclick: () => go(project, d.page) }, d.page)))
+      }))
   }
 
   const drawMenu = () => {
@@ -392,13 +407,16 @@
     document.body.append(el('div', { class: 'menu', role: 'dialog', 'aria-label': 'Pages' },
       el('div', { class: 'scroll' },
         el('div', { class: 'only-narrow' }, el('div', { class: 'label' }, 'Projects'), projects().map(projectButton), newProject(), sheets()),
-        el('div', { class: 'label' }, project === ALL ? 'Pages' : `Pages of ${project}`),
+        el('div', { class: 'label' }, project === ALL ? 'Board' : `Board of ${project}`),
         diagrams.length > 6 && el('label', { class: 'sc-field' }, icon('search'), box),
         has('Board') && row('Board', 'layout-kanban'),
         project === ALL && has('Bubble') && row('Bubble', 'circles'),
         listsOf(project).filter(has).map(name => row(name, 'list-check')),
         project !== ALL && namer('list', 'New ticket page', 'Name of the ticket page', name => { if (!listsOf(project).some(one => same(one, name))) savePlan({ lists: [...(plan.lists ?? []), { project, name }] }); go(project, name) }),
-        diagrams.filter(d => has(d.page)).map(d => row(d.page, 'chart-dots-3', isNew(project, d) ? ' new' : ''))),
+        [['Diagrams', 'chart-dots-3', true], ['Pages', 'file-text', false]].map(([name, mark, kind]) => {
+          const mine = diagrams.filter(d => isDiagram(d) === kind && has(d.page))
+          return mine.length > 0 && [el('div', { class: 'label apart' }, name), mine.map(d => row(d.page, mark, isNew(project, d) ? ' new' : ''))]
+        })),
       el('div', { class: 'foot' }, el('a', { class: 'ext', href: 'https://scaffolding.one', target: '_blank', rel: 'noopener noreferrer' }, 'More themes on scaffolding.one', icon('external-link')))))
   }
   fab.onclick = () => { state.menu = !state.menu; drawMenu() }
@@ -416,6 +434,12 @@
     const t = allTickets().find(x => x.id === state.peek)
     if (!t) return
     const close = () => { state.peek = null; drawPeek() }
+    const part = (name, ...kids) => el('section', { class: 'part' }, el('div', { class: 'label' }, name), kids)
+    const stepsOf = (who, name) => {
+      const mine = (t.points ?? []).map((p, i) => [p, i]).filter(([p]) => whoOf(p) === who)
+      return mine.length > 0 && part(`${name}, ${mine.filter(([p]) => p.done).length} of ${mine.length} done`,
+        mine.map(([p, i]) => el('button', { class: `step${p.done ? ' on' : ''}`, role: 'checkbox', 'aria-checked': String(!!p.done), onclick: () => change(t, { points: t.points.map((each, at) => (at === i ? { ...each, done: !each.done } : each)) }) }, icon(p.done ? 'square-check' : 'square'), el('span', {}, p.text))))
+    }
     const reply = el('textarea', { id: `reply-${t.id}`, 'data-id': t.id, placeholder: 'Write your answer, or what you did' })
     reply.value = draft ?? t.reply ?? ''
     document.body.append(el('div', { class: 'peekshade', onclick: close }), el('div', { class: 'peek', role: 'dialog', 'aria-label': t.title },
@@ -424,13 +448,21 @@
       el('div', { class: 'field' }, el('span', {}, 'Stage'), el('div', { class: 'stagepick', role: 'group', 'aria-label': 'Stage' }, STAGES.map(([s, n]) => el('button', { 'aria-pressed': String(t.state === s), onclick: () => change(t, { state: s }) }, stageBadge(s, n))))),
       el('div', { class: 'field' }, el('span', {}, 'Waiting on you'), el('label', {}, el('input', { type: 'checkbox', checked: !!t.you, onchange: e => change(t, { you: e.target.checked }) }), ' Needs your input')),
       t.due && el('div', { class: 'field' }, el('span', {}, 'Due'), el('span', {}, t.due)),
-      t.you && t.state !== 'done' && el('div', { class: 'input' }, el('b', {}, icon('user-exclamation'), 'Waiting on you'), reply,
+      t.asked && part('What you asked', el('p', { class: 'say' }, t.asked)),
+      t.advice && part('What Claude recommends', el('p', { class: 'say' }, t.advice)),
+      t.decisions?.length > 0 && part(`Decisions, ${t.decisions.filter(one => one.answer).length} of ${t.decisions.length} made`, t.decisions.map((one, i) => el('div', { class: 'decide', role: 'group', 'aria-label': one.ask },
+        el('b', {}, one.ask),
+        one.why && el('span', { class: 'why' }, one.why),
+        one.options.map(name => el('button', { class: 'choice', 'aria-pressed': String(one.answer === name), onclick: () => { change(t, { decisions: t.decisions.map((each, at) => (at === i ? { ...each, answer: one.answer === name ? '' : name } : each)) }); toast(one.answer === name ? 'Taken back.' : 'Saved. Claude reads it at the end of the next turn.') } },
+          icon(one.answer === name ? 'circle-check' : 'circle'), el('span', {}, name), one.pick === name && el('span', { class: 'sc-badge accent' }, 'Recommended'))),
+        one.answer && !one.options.includes(one.answer) && el('span', { class: 'why' }, `You said: ${one.answer}`)))),
+      stepsOf('you', 'What you do'),
+      t.you && t.state !== 'done' && el('div', { class: 'input' }, el('b', {}, icon('user-exclamation'), needs(t) ? `Waiting on you: ${needs(t)}` : 'Waiting on you'), reply,
         el('button', { class: 'sc-btn solid xs', onclick: () => { const text = reply.value.trim(); if (!text) return toast('Write something first.'); change(t, { reply: text }); toast('Saved. Claude reads it at the end of the next turn.') } }, 'Send to Claude', icon('arrow-up-right')),
         t.reply && el('div', { class: 'replied' }, 'Sent. Claude will see it.')),
-      t.note && el('div', { class: 'note' }, t.note),
-      t.points?.length > 0 && el('div', {}, el('div', { class: 'label', style: 'margin:12px 0 4px' }, `Steps, ${steps(t)}`),
-        t.points.map((p, i) => el('button', { class: `step${p.done ? ' on' : ''}`, role: 'checkbox', 'aria-checked': String(!!p.done), onclick: () => change(t, { points: t.points.map((each, at) => (at === i ? { ...each, done: !each.done } : each)) }) }, icon(p.done ? 'square-check' : 'square'), el('span', {}, p.text)))),
-      (t.drawings ?? []).length > 0 && el('div', {}, el('div', { class: 'label', style: 'margin:12px 0 4px' }, 'Diagrams'),
+      stepsOf('claude', 'What Claude does'),
+      t.note && part('Where it stands', el('p', { class: 'say' }, t.note)),
+      (t.drawings ?? []).length > 0 && el('div', {}, el('div', { class: 'label', style: 'margin:12px 0 4px' }, 'Diagrams and pages'),
         t.drawings.map(id => drawings.get(id.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 120))).filter(Boolean).map(d => el('button', { class: 'link', onclick: () => { close(); go(d.project, d.page) } }, d.page)))))
   }
   addEventListener('keydown', e => {

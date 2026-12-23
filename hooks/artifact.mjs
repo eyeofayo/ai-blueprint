@@ -89,7 +89,7 @@ export const takeBack = (board, plan, remote, now = Date.now()) => {
     const mine = board.tickets.find(one => String(one.id) === doc.id)
     if (mine) {
       if (lastChange(theirs) <= lastChange(mine)) continue
-      for (const field of ['title', 'state', 'you', 'reply', 'note', 'points', 'log', 'page', 'group', 'due']) if (theirs[field] !== undefined) mine[field] = theirs[field]
+      for (const field of ['title', 'state', 'you', 'reply', 'note', 'points', 'asked', 'advice', 'decisions', 'log', 'page', 'group', 'due']) if (theirs[field] !== undefined) mine[field] = theirs[field]
       mine.edited = lastChange(theirs)
       changed = true
     } else if (Number(doc.id) >= 100000 && theirs?.title) {

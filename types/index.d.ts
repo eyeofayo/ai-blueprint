@@ -8,7 +8,7 @@ export type Edits = {
   gone: string[]
   ends: Record<string, number[]>
 }
-export type Ticket = { id: number; title: string; state: string; note: string; group: string; page?: string; due: string; at: number; log: [number, string][]; drawings?: string[]; points?: { text: string; done: boolean }[]; you?: boolean; reply?: string; edited?: number }
+export type Ticket = { id: number; title: string; state: string; note: string; group: string; page?: string; due: string; at: number; log: [number, string][]; drawings?: string[]; points?: { text: string; done: boolean; who?: 'you' | 'claude' }[]; asked?: string; advice?: string; decisions?: { ask: string; options: string[]; pick?: string; why?: string; answer?: string }[]; you?: boolean; reply?: string; edited?: number }
 /** What goes where in the planner: projects added by hand, the place of a drawing, and the ticket pages people added. */
 export type Plan = { projects: string[]; place: Record<string, { project: string; page: string }>; lists: { project: string; name: string }[]; edited?: number }
 export type Project = { name: string; pages: { kind: string; name: string; versions?: { id: string; when: string; stamp: number }[] }[] }

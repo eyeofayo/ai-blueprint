@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-const K = 'C:/Users/me/.claude/skills/solidline/kit/';
+const K = `${process.env.USERPROFILE ?? process.env.HOME}/.claude/skills/solidline/kit/`;
 const kernel = readFileSync(K + 'engine.js', 'utf8'), kit = readFileSync(K + 'solid.js', 'utf8');
 const mod = readFileSync('../../live/window/solid-diagrams.js', 'utf8'), samples = readFileSync('samples.json', 'utf8');
 const css = `
