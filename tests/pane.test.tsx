@@ -14,7 +14,7 @@ const beneath = (on: On, files = new Map<string, string>()) => {
   on('tool.register', () => ({ value: { tool: 'x' } }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('fs.list', (_, e) => ({ value: [...files.keys()].filter(path => path.startsWith(`${slash(e.path ?? '')}/`)).map(path => ({ name: path.slice(slash(e.path ?? '').length + 1), kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false })) }))
-  on('fs.read', (_, e) => ({ value: files.get(slash(e.path)) ?? '' }) as never)
+  on('fs.read', (_, e) => ({ value: files.get(slash(e.path)) ?? files.get(slash(e.path).split('/').pop() ?? '') ?? '' }) as never)
   on('fs.write', (_, e) => {
     files.set(slash(e.path), e.text)
 
@@ -142,4 +142,24 @@ test('a live value is set, changed, and refused when it is not one', async ($, o
   const kept = JSON.parse(files.get(`${at}/points.json`) ?? '{}')['shop-orders']
   expect(kept.log.map((one: [number, number]) => one[1]).join()).toBe('3,4')
   expect(await call([{ drop: 'shop-orders' }])).toContain('taken out')
+})
+
+test('the page holds the bubble as well as the board', async ($, on) => {
+  const pages: string[] = []
+  on('mcp.call', (_, e) => {
+    const { args } = e as unknown as { args?: { content?: string } }
+    if (args?.content) pages.push(args.content)
+
+    return { value: { content: [{ type: 'text', text: JSON.stringify({ slug: 'a', version: 'v1', url: 'https://claude.ai/a' }) }] } } as never
+  })
+  const files = new Map([['bubble.js', 'BUBBLE-CODE'], ['artifact.js', 'BOARD-CODE'], ['plugin.json', '{"version":"1.0.0"}']])
+  beneath(on, files)
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
+  on('store.get', () => ({ value: 3 }) as never)
+  await $.session.start({ cwd: 'D:/work', surface: null, isInteractive: false })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await $.tool.call({ tool: 'mcp__scaffolding-blueprint__tickets', changes: [{ add: { title: 'Order the beans' } }] } as never)
+  for (let turn = 0; turn < 900; turn += 1) await Promise.resolve()
+  expect(pages.length > 0).toBe(true)
+  expect(pages[0].indexOf('BUBBLE-CODE') > 0 && pages[0].indexOf('BUBBLE-CODE') < pages[0].indexOf('BOARD-CODE')).toBe(true)
 })

@@ -33,7 +33,7 @@ const poll=async()=>{try{const j=await(await fetch('docs?since='+sig)).json();if
 const send=(path,how,fields)=>fetch('doc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({path,how,fields})}).then(r=>{if(!r.ok)throw new Error('refused');sig=''});
 window.claude={chat:text=>send('requests/chat','set',{tell:text}),use:async()=>({collection:c=>({onSnapshot:cb=>{(subs[c]??[]).push(cb);fire()}}),doc:p=>({onSnapshot:cb=>{subs[p==='planner/points'?'points':'plan'].push(cb);fire()},update:f=>send(p,'update',f),set:f=>send(p,'set',f)})})}}</script>`
 const part = name => readFileSync(join(here, 'window', name), 'utf8')
-const page = () => artifactPage(part('artifact.css'), part('artifact.js'), SOLID.map(part).join('\n')).replace('<script type="application/json"', () => `${LOCAL}<script type="application/json"`)
+const page = () => artifactPage(part('artifact.css'), `${part('bubble.js')}\n${part('artifact.js')}`, SOLID.map(part).join('\n')).replace('<script type="application/json"', () => `${LOCAL}<script type="application/json"`)
 const stampOf = path => (existsSync(path) ? statSync(path).mtimeMs : 0)
 const docs = since => {
   const ids = idsIn('items')

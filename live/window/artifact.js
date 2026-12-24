@@ -26,7 +26,7 @@
   let plan = { projects: [], lists: [] }
   let points = {}
   let db
-  const state = { stage: '', peek: null, menu: false, filter: '', doneAll: false, adding: false, shown: '', naming: '', sure: '', flat: false, span: 'day', rowsAll: false }
+  const state = { stage: '', peek: null, menu: false, filter: '', doneAll: false, adding: false, shown: '', naming: '', sure: '', flat: false, span: 'day', rowsAll: false, made: new Map(), typed: new Map() }
   let frame
   const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()
   const slug = text => String(text).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page'
@@ -65,7 +65,7 @@
   const here = () => {
     const [first, second = ''] = location.hash.slice(1).split('--')
     const project = projects().find(one => slug(one) === first) ?? ALL
-    const pages = ['Board', 'Timeline', ...(project === ALL ? ['Bubble', 'Live values'] : []), ...listsOf(project), ...diagramsOf(project).map(one => one.page)]
+    const pages = ['Board', 'Timeline', 'Decisions', ...(project === ALL ? ['Bubble', 'Live values'] : []), ...listsOf(project), ...diagramsOf(project).map(one => one.page)]
 
     return { project, page: pages.find(one => slug(one) === second) ?? 'Board' }
   }
@@ -359,63 +359,84 @@
     if (d.versions.length > 1) draw()
     else go(here().project)
   }
-  const bubble = () => {
+  // The bubble stays on the page while its tickets change: it is only told what is new.
+  let ball
+  const moved = () => { try { return JSON.parse(localStorage.getItem('bubble')) ?? {} } catch { return {} } }
+  const bubbleOf = () => {
     const open = allTickets().filter(one => one.state !== 'done')
-    if (!open.length) return el('p', { class: 'empty' }, 'Nothing is open.')
-    const size = { design: 50, ready: 44, building: 46, testing: 46, waiting: 40 }
-    const [cx, cy] = [360, 300]
-    const spots = open.map((one, i) => ({ one, r: size[one.state] ?? 42, x: cx + Math.cos(i * 2.4) * (20 + i * 9), y: cy + Math.sin(i * 2.4) * (20 + i * 9) }))
-    for (let turn = 0; turn < 700; turn += 1) {
-      for (const p of spots) {
-        p.x += (cx - p.x) * 0.006
-        p.y += (cy - p.y) * 0.006
-      }
-      for (let i = 0; i < spots.length; i += 1) {
-        for (let j = i + 1; j < spots.length; j += 1) {
-          const [a, b] = [spots[i], spots[j]]
-          const [dx, dy] = [b.x - a.x || 0.1, b.y - a.y || 0.1]
-          const far = Math.hypot(dx, dy)
-          const push = (a.r + b.r + 5 - far) / far / 2
-          if (push <= 0) continue
-          a.x -= dx * push
-          a.y -= dy * push
-          b.x += dx * push
-          b.y += dy * push
-        }
-      }
-    }
-    const reach = Math.max(...spots.map(p => Math.hypot(p.x - cx, p.y - cy) + p.r)) + 12
-    const node = (tag, set, inside) => {
-      const made = document.createElementNS('http://www.w3.org/2000/svg', tag)
-      for (const [name, value] of Object.entries(set)) made.setAttribute(name, value)
-      inside?.append(made)
+    const names = [...projects().filter(one => one !== ALL), '']
+    return names.map(name => ({ name: name || 'No project', tickets: open.filter(one => (name ? same(one.group, name) : !one.group)).map(t => ({ id: t.id, title: t.title, stage: t.state, ink: t.you ? '--text-danger' : LOOK[t.state][2], you: !!t.you, decide: toDecide(t).length })) }))
+  }
+  const bubble = () => {
+    const probe = el('i', { hidden: true })
+    const tip = el('div', { class: 'bubtip', role: 'status', hidden: true })
+    const stage = el('div', { class: 'bubstage' }, probe, tip,
+      el('div', { class: 'bubtools' }, [['home', 'All of it', () => ball.home()], ['plus', 'Closer', () => ball.zoom(1.4)], ['minus', 'Farther', () => ball.zoom(1 / 1.4)]].map(([mark, name, run]) => el('button', { class: 'sc-btn xs icon', title: name, 'aria-label': name, onclick: run }, icon(mark)))))
+    ball = TicketBubble(stage, {
+      colour: name => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color },
+      tip: (t, x, y) => {
+        tip.hidden = !t
+        if (!t) return
+        put(tip, el('b', {}, t.title), el('span', {}, `${nameOf(t.stage)}${t.decide ? `, ${t.decide} to decide` : ''}${t.you ? ', waiting on you' : ''}`))
+        tip.style.left = `${Math.min(Math.max(8, x + 14), Math.max(8, stage.clientWidth - tip.offsetWidth - 8))}px`
+        tip.style.top = `${y + 18 + tip.offsetHeight > stage.clientHeight ? y - tip.offsetHeight - 10 : y + 18}px`
+      },
+      pick: id => openPeek({ id }),
+      open: () => drawPeek(),
+      leave: () => stage.querySelector('.bubin')?.remove(),
+      kept: moved,
+      keep: all => { try { localStorage.setItem('bubble', JSON.stringify(all)) } catch { /* they go back to their places */ } },
+    })
+    ball.stage = stage
+    window.scBubble = ball
 
-      return made
-    }
-    const svg = node('svg', { class: 'bub', viewBox: `${cx - 360} ${cy - reach - 2} 720 ${reach * 2 + 4}`, role: 'img', 'aria-label': `${open.length} open tickets` })
-    node('circle', { cx, cy, r: reach, fill: 'none', style: 'stroke:var(--border-strong)', 'stroke-width': 1.5 }, svg)
-    for (const { one, r, x, y } of spots) {
-      const ink = one.you ? '--text-danger' : LOOK[one.state][2]
-      const g = node('g', { tabindex: 0, role: 'button', 'aria-label': one.title }, svg)
-      g.onclick = () => openPeek(one)
-      g.onkeydown = event => { if (event.key === 'Enter') openPeek(one) }
-      node('circle', { cx: x, cy: y, r, style: `fill:color-mix(in srgb,var(${ink}) 14%,var(--surface-2));stroke:var(${ink})`, 'stroke-width': one.you ? 2 : 1.2 }, g)
-      const wide = Math.round(r / 3.5)
-      const lines = ['']
-      for (const word of one.title.split(/\s+/)) {
-        const line = lines.at(-1)
-        if (!line) lines[lines.length - 1] = word
-        else if (`${line} ${word}`.length <= wide) lines[lines.length - 1] = `${line} ${word}`
-        else lines.push(word)
-      }
-      const said = lines.slice(0, 4).map(line => (line.length > wide + 1 ? `${line.slice(0, wide)}…` : line))
-      if (lines.length > 4) said[3] = `${said[3].slice(0, wide - 1)}…`
-      const text = node('text', { 'text-anchor': 'middle', style: `font-size:11px;fill:var(${ink})` }, g)
-      said.forEach((line, at) => { node('tspan', { x, y: y + 4 + (at - (said.length - 1) / 2) * 13 }, text).textContent = line })
-      node('title', {}, g).textContent = one.title
-    }
+    return [el('div', { class: 'drawhead' }, views(ALL, 'Bubble'), STAGES.slice(0, 5).map(([s, n]) => stageBadge(s, n)), youBadge()), stage,
+      el('p', { class: 'bubhow' }, matchMedia('(pointer: coarse)').matches ? 'One finger turns it, two move and zoom. Tap a project to go in, tap a ticket to open it, or drag a ticket somewhere else.' : 'Drag to move, right drag or Shift to turn, wheel to zoom. Press a project to go in, press a ticket to open it, or drag a ticket somewhere else. A small red ball is a decision to make.')]
+  }
 
-    return [el('div', { class: 'meta', style: 'margin-bottom:12px' }, STAGES.slice(0, 5).map(([s, n]) => stageBadge(s, n)), youBadge()), svg]
+  // Every question still open, on one page. One answered on this visit stays where it is until the page is left.
+  const toDecide = t => (t.decisions ?? []).filter(one => !one.answer)
+  const keyOf = (t, one) => `${t.id} ${one.ask}`
+  const decide = (t, i, answer) => {
+    const one = t.decisions[i]
+    const key = keyOf(t, one)
+    if (answer) state.made.set(key, answer)
+    else state.made.delete(key)
+    state.typed.delete(key)
+    const focus = document.activeElement?.id
+    change(t, { decisions: t.decisions.map((each, at) => (at === i ? { ...each, answer } : each)) })
+    if (focus) document.getElementById(focus)?.focus({ preventScroll: true })
+    toast(answer ? 'Saved. Claude reads it at the end of the next turn.' : 'Taken back.')
+  }
+  const decisionBox = (t, one, i, over) => {
+    const key = keyOf(t, one)
+    const id = `d-${t.id}-${i}`
+    const own = one.answer && !(one.options ?? []).includes(one.answer) ? one.answer : ''
+    const typed = el('input', { id: `${id}-own`, type: 'text', maxlength: 400, placeholder: own ? 'Change your answer' : 'Or type your own answer', 'aria-label': `Your own answer to: ${one.ask}` })
+    typed.value = state.typed.get(key) ?? ''
+    const send = el('button', { class: 'sc-btn xs', id: `${id}-save`, disabled: !typed.value.trim() }, 'Save')
+    typed.oninput = () => { if (typed.value) state.typed.set(key, typed.value); else state.typed.delete(key); send.disabled = !typed.value.trim() }
+
+    return el('div', { class: `decide${one.answer ? ' made' : ''}`, role: 'group', 'aria-label': one.ask }, over,
+      el('b', {}, one.ask),
+      one.why && el('span', { class: 'why' }, one.why),
+      (one.options ?? []).map((name, at) => el('button', { class: 'choice', id: `${id}-${at}`, 'aria-pressed': String(one.answer === name), onclick: () => decide(t, i, one.answer === name ? '' : name) },
+        icon(one.answer === name ? 'circle-check' : 'circle'), el('span', {}, name), one.pick === name && el('span', { class: 'sc-badge accent' }, 'Recommended'))),
+      own && el('button', { class: 'choice', id: `${id}-mine`, 'aria-pressed': 'true', onclick: () => decide(t, i, '') }, icon('circle-check'), el('span', {}, own), el('span', { class: 'sc-badge' }, 'Your words')),
+      el('form', { class: 'own', onsubmit: e => { e.preventDefault(); const text = typed.value.trim(); if (text) decide(t, i, text) } }, typed, send))
+  }
+  const decisionsPage = project => {
+    const rows = inProject(project).filter(t => t.state !== 'done').flatMap(t => (t.decisions ?? []).map((one, i) => ({ t, one, i, key: keyOf(t, one) }))).filter(({ one, key }) => !one.answer || state.made.has(key))
+    const left = rows.filter(({ one }) => !one.answer).length
+    const groups = [...new Set(rows.map(({ t }) => t.group || 'No project'))].sort((a, b) => projects().indexOf(a) - projects().indexOf(b))
+    const said = rows.filter(({ one }) => one.answer)
+
+    return [
+      el('div', { class: 'drawhead' }, views(project, 'Decisions'), el('span', { class: 'sc-badge' }, icon('help-circle'), `${left} to decide`), said.length > 0 && el('span', { class: 'sc-badge success' }, icon('circle-check'), `${said.length} decided now`),
+        said.length > 0 && el('button', { class: 'sc-btn solid xs', onclick: () => talk(['My decisions:', ...said.map(({ t, one }) => `#${t.id} ${one.ask} ${one.answer}`)].join('\n')) }, icon('message'), 'Tell Claude now')),
+      !rows.length && el('p', { class: 'empty' }, 'Nothing to decide.'),
+      groups.map(name => el('section', { class: 'sect' }, project === ALL && el('h2', { class: 'grouphead' }, name),
+        el('div', { class: 'decides' }, rows.filter(({ t }) => (t.group || 'No project') === name).map(({ t, one, i }) => decisionBox(t, one, i, el('button', { class: 'onticket', onclick: () => openPeek(t) }, `#${t.id} ${t.title}`, icon('chevron-right')))))))]
   }
 
   // When each request came in, when it was worked on and when it was finished, from the times its ticket keeps.
@@ -432,7 +453,7 @@
 
     return log.map((one, i) => ({ ...one, to: log[i + 1]?.at ?? (one.stage === 'done' ? one.at : Math.max(one.at, Date.now())) }))
   }
-  const views = (project, page) => el('span', { class: 'pair', role: 'group', 'aria-label': 'View' }, [['Board', 'layout-kanban'], ['Timeline', 'timeline']].map(([name, mark]) => el('button', { class: 'sc-btn xs', 'aria-pressed': String(page === name), onclick: () => go(project, name) }, icon(mark), name)))
+  const views = (project, page) => el('span', { class: 'pair', role: 'group', 'aria-label': 'View' }, [['Board', 'layout-kanban'], ['Timeline', 'timeline'], ['Decisions', 'help-circle'], ...(project === ALL ? [['Bubble', 'circles']] : [])].map(([name, mark]) => el('button', { class: 'sc-btn xs', 'aria-pressed': String(page === name), onclick: () => go(project, name) }, icon(mark), name)))
   const ticksOf = (from, to) => {
     const step = to - from <= 1.5 * DAY ? 3 : 24 * Math.max(1, Math.ceil((to - from) / DAY / 8))
     const ticks = []
@@ -502,7 +523,11 @@
       return put(main, crumb, el('h1', {}, title), head, inside)
     }
     frame = undefined
-    put(main, crumb, el('h1', {}, title), page === 'Bubble' ? bubble() : page === 'Live values' ? pointsPage() : page === 'Timeline' ? timelinePage(project) : boardPage(project, page), credit())
+    if (page === 'Bubble' && ball?.stage.isConnected) return ball.update(bubbleOf())
+    ball?.destroy()
+    ball = undefined
+    put(main, crumb, el('h1', {}, title), page === 'Bubble' ? bubble() : page === 'Decisions' ? decisionsPage(project) : page === 'Live values' ? pointsPage() : page === 'Timeline' ? timelinePage(project) : boardPage(project, page), credit())
+    ball?.update(bubbleOf())
   }
   const drawRight = () => {
     const { project } = here()
@@ -544,6 +569,7 @@
         diagrams.length > 6 && el('label', { class: 'sc-field' }, icon('search'), box),
         has('Board') && row('Board', 'layout-kanban'),
         has('Timeline') && row('Timeline', 'timeline'),
+        has('Decisions') && row('Decisions', 'help-circle'),
         project === ALL && has('Bubble') && row('Bubble', 'circles'),
         project === ALL && has('Live values') && row('Live values', 'activity'),
         listsOf(project).filter(has).map(name => row(name, 'list-check')),
@@ -565,10 +591,15 @@
     if (toInput) setTimeout(() => document.querySelector('.input textarea')?.focus(), 30)
   }
   const drawPeek = () => {
-    const typed = document.querySelector('.peek textarea')
+    const typed = document.querySelector(':is(.peek,.bubin) textarea')
     const draft = typed && Number(typed.dataset.id) === state.peek ? typed.value : undefined
     document.querySelectorAll('.peek,.peekshade').forEach(n => n.remove())
     const t = allTickets().find(x => x.id === state.peek)
+    // In the bubble a ticket opens inside its own ball, once the view has flown there.
+    if (ball) {
+      ball.enter(t && t.state !== 'done' ? t.id : null)
+      if (!t || t.state === 'done' || !ball.inside()) return
+    }
     if (!t) return
     const close = () => { state.peek = null; drawPeek() }
     const part = (name, ...kids) => el('section', { class: 'part' }, el('div', { class: 'label' }, name), kids)
@@ -579,20 +610,14 @@
     }
     const reply = el('textarea', { id: `reply-${t.id}`, 'data-id': t.id, placeholder: 'Write your answer, or what you did' })
     reply.value = draft ?? t.reply ?? ''
-    document.body.append(el('div', { class: 'peekshade', onclick: close }), el('div', { class: 'peek', role: 'dialog', 'aria-label': t.title },
-      el('div', { class: 'peekhead' }, el('span', { class: 'crumb' }, t.group || ALL, t.page && [icon('chevron-right'), t.page]), el('span', { class: 'x' }, el('button', { class: 'sc-btn xs', onclick: () => talk(chatOf(t)) }, icon('message'), 'Add to chat'), el('button', { class: 'sc-btn xs icon', 'aria-label': 'Close', onclick: close }, icon('x')))),
+    const inner = [
       el('h2', {}, t.title),
       el('div', { class: 'field' }, el('span', {}, 'Stage'), el('div', { class: 'stagepick', role: 'group', 'aria-label': 'Stage' }, STAGES.map(([s, n]) => el('button', { 'aria-pressed': String(t.state === s), onclick: () => change(t, { state: s }) }, stageBadge(s, n))))),
       el('div', { class: 'field' }, el('span', {}, 'Waiting on you'), el('label', {}, el('input', { type: 'checkbox', checked: !!t.you, onchange: e => change(t, { you: e.target.checked }) }), ' Needs your input')),
       t.due && el('div', { class: 'field' }, el('span', {}, 'Due'), el('span', {}, t.due)),
       t.asked && part('What you asked', el('p', { class: 'say' }, t.asked)),
       t.advice && part('What Claude recommends', el('p', { class: 'say' }, t.advice)),
-      t.decisions?.length > 0 && part(`Decisions, ${t.decisions.filter(one => one.answer).length} of ${t.decisions.length} made`, t.decisions.map((one, i) => el('div', { class: 'decide', role: 'group', 'aria-label': one.ask },
-        el('b', {}, one.ask),
-        one.why && el('span', { class: 'why' }, one.why),
-        one.options.map(name => el('button', { class: 'choice', 'aria-pressed': String(one.answer === name), onclick: () => { change(t, { decisions: t.decisions.map((each, at) => (at === i ? { ...each, answer: one.answer === name ? '' : name } : each)) }); toast(one.answer === name ? 'Taken back.' : 'Saved. Claude reads it at the end of the next turn.') } },
-          icon(one.answer === name ? 'circle-check' : 'circle'), el('span', {}, name), one.pick === name && el('span', { class: 'sc-badge accent' }, 'Recommended'))),
-        one.answer && !one.options.includes(one.answer) && el('span', { class: 'why' }, `You said: ${one.answer}`)))),
+      t.decisions?.length > 0 && part(`Decisions, ${t.decisions.filter(one => one.answer).length} of ${t.decisions.length} made`, t.decisions.map((one, i) => decisionBox(t, one, i))),
       stepsOf('you', 'What you do'),
       t.you && t.state !== 'done' && el('div', { class: 'input' }, el('b', {}, icon('user-exclamation'), needs(t) ? `Waiting on you: ${needs(t)}` : 'Waiting on you'), reply,
         el('button', { class: 'sc-btn solid xs', onclick: () => { const text = reply.value.trim(); if (!text) return toast('Write something first.'); change(t, { reply: text }); toast('Saved. Claude reads it at the end of the next turn.') } }, 'Send to Claude', icon('arrow-up-right')),
@@ -601,7 +626,19 @@
       t.note && part('Where it stands', el('p', { class: 'say' }, t.note)),
       part('When', historyOf(t).map((one, i, log) => el('div', { class: 'whenrow' }, stageBadge(one.stage, nameOf(one.stage)), el('span', {}, i ? clock(one.at) : `Asked ${clock(one.at)}`), one.stage !== 'done' && el('span', { class: 'end' }, i < log.length - 1 ? lasted(one.to - one.at) : `${lasted(one.to - one.at)} so far`)))),
       (t.drawings ?? []).length > 0 && el('div', {}, el('div', { class: 'label', style: 'margin:12px 0 4px' }, 'Diagrams and pages'),
-        t.drawings.map(id => drawings.get(id.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 120))).filter(Boolean).map(d => el('button', { class: 'link', onclick: () => { close(); go(d.project, d.page) } }, d.page)))))
+        t.drawings.map(id => drawings.get(id.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 120))).filter(Boolean).map(d => el('button', { class: 'link', onclick: () => { close(); go(d.project, d.page) } }, d.page)))]
+    const tools = [el('button', { class: 'sc-btn xs', onclick: () => talk(chatOf(t)) }, icon('message'), 'Add to chat')]
+    const place = el('span', { class: 'crumb' }, t.group || ALL, t.page && [icon('chevron-right'), t.page])
+    if (ball) {
+      const was = ball.stage.querySelector('.bubin')
+      const box = el('div', { class: 'bubin', role: 'dialog', 'aria-label': t.title }, el('div', { class: 'peekhead' }, el('button', { class: 'sc-btn xs', onclick: close }, icon('arrow-left'), 'Back to the bubble'), place, el('span', { class: 'x' }, tools)), inner)
+      ball.stage.append(box)
+      if (was) { box.scrollTop = was.scrollTop; was.remove(); box.classList.add('still') }
+      return
+    }
+    document.body.append(el('div', { class: 'peekshade', onclick: close }), el('div', { class: 'peek', role: 'dialog', 'aria-label': t.title },
+      el('div', { class: 'peekhead' }, place, el('span', { class: 'x' }, tools, el('button', { class: 'sc-btn xs icon', 'aria-label': 'Close', onclick: close }, icon('x')))),
+      inner))
   }
   addEventListener('keydown', e => {
     if (e.key !== 'Escape') return
@@ -621,6 +658,8 @@
     state.naming = ''
     state.sure = ''
     state.stage = ''
+    state.made.clear()
+    state.typed.clear()
     draw()
     main.scrollTo(0, 0)
   })
