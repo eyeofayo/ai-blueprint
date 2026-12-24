@@ -56,7 +56,8 @@ button.more:hover{background:var(--bg-neutral)}
 .peekshade{position:fixed;inset:0;background:color-mix(in srgb,var(--shade) 60%,transparent);z-index:20}
 .peek{position:fixed;top:8px;right:8px;bottom:8px;width:min(480px,calc(100% - 16px));z-index:21;overflow:auto;padding:16px 18px 24px;border:1px solid var(--border);border-radius:0;background:var(--surface-2);box-shadow:0 14px 28px -10px var(--shade)}
 .peekhead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
-.peekhead .x{margin-left:auto;width:30px;padding:0}
+.peekhead .x{margin-left:auto;display:flex;gap:6px}
+.peekhead .icon{width:30px;padding:0}
 .peek h2{font-size:16px;font-weight:600;margin:4px 0 12px;line-height:1.3}
 .field{display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center;font-size:13px;margin-bottom:10px}
 .field>span:first-child{color:var(--text-secondary)}

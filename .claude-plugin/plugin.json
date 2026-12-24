@@ -1,6 +1,6 @@
 {
   "name": "scaffolding-blueprint",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Scaffolding Blueprint, beside your chat: projects, plans, tickets and every diagram as a page of its own, kept as you talk",
   "types": "./types/index.d.ts",
   "author": {

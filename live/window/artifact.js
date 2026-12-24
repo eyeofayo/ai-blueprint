@@ -310,7 +310,8 @@
   })
   new MutationObserver(dress).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', dress)
-  const talk = text => navigator.clipboard.writeText(text).then(() => toast('Copied. Paste it in the chat and go on from there.'), () => toast(`Say in the chat: ${text}`))
+  // Beside the chat in the browser panel the words go straight into the message box; in the Artifacts panel they are copied.
+  const talk = text => window.claude?.chat ? window.claude.chat(text).then(() => toast('Added to the message box.'), () => toast('That did not reach the chat. Try again.')) : navigator.clipboard.writeText(text).then(() => toast('Copied. Paste it in the chat and go on from there.'), () => toast(`Say in the chat: ${text}`))
   const diagramHead = d => {
     const one = d.versions.find(each => each.id === state.shown) ?? d.versions[0]
     const when = each => new Date(each.made).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
@@ -556,6 +557,8 @@
   fab.onclick = () => { state.menu = !state.menu; drawMenu() }
   document.addEventListener('click', e => { if (state.menu && !e.target.closest('.menu,#fab')) { state.menu = false; state.naming = ''; drawMenu() } })
 
+  // A ticket as a person would name it in the chat: its number and title, and what is still open on it.
+  const chatOf = t => [`Ticket #${t.id} "${t.title}"${t.group ? ` (${t.group})` : ''}, ${nameOf(t.state)}.`, ...(t.decisions ?? []).filter(one => !one.answer).map(one => `To decide: ${one.ask}`), ...(t.points ?? []).filter(p => !p.done).slice(0, 6).map(p => `To do: ${p.text}`)].join('\n')
   const openPeek = (t, toInput = false) => {
     state.peek = t.id
     drawPeek()
@@ -577,7 +580,7 @@
     const reply = el('textarea', { id: `reply-${t.id}`, 'data-id': t.id, placeholder: 'Write your answer, or what you did' })
     reply.value = draft ?? t.reply ?? ''
     document.body.append(el('div', { class: 'peekshade', onclick: close }), el('div', { class: 'peek', role: 'dialog', 'aria-label': t.title },
-      el('div', { class: 'peekhead' }, el('span', { class: 'crumb' }, t.group || ALL, t.page && [icon('chevron-right'), t.page]), el('button', { class: 'sc-btn xs x', 'aria-label': 'Close', onclick: close }, icon('x'))),
+      el('div', { class: 'peekhead' }, el('span', { class: 'crumb' }, t.group || ALL, t.page && [icon('chevron-right'), t.page]), el('span', { class: 'x' }, el('button', { class: 'sc-btn xs', onclick: () => talk(chatOf(t)) }, icon('message'), 'Add to chat'), el('button', { class: 'sc-btn xs icon', 'aria-label': 'Close', onclick: close }, icon('x')))),
       el('h2', {}, t.title),
       el('div', { class: 'field' }, el('span', {}, 'Stage'), el('div', { class: 'stagepick', role: 'group', 'aria-label': 'Stage' }, STAGES.map(([s, n]) => el('button', { 'aria-pressed': String(t.state === s), onclick: () => change(t, { state: s }) }, stageBadge(s, n))))),
       el('div', { class: 'field' }, el('span', {}, 'Waiting on you'), el('label', {}, el('input', { type: 'checkbox', checked: !!t.you, onchange: e => change(t, { you: e.target.checked }) }), ' Needs your input')),

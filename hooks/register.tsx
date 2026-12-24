@@ -412,7 +412,7 @@ const onDrawing = async ($: EngineInterface, asked: Asked): Promise<string> => {
 export const register: Register = (on, options) => {
   byItself = options?.['opens'] !== 'Only when I press its button'
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'scaffolding', description: 'Open Scaffolding Blueprint beside the chat: your projects, their tickets and diagrams' })
+    await $.command.register({ name: 'scaffolding', description: 'Open Scaffolding Blueprint beside the chat: your projects, their tickets and diagrams. Add "browser" to open it in the browser panel, where you can pick parts of it into the chat' })
     await $.tool.register({
       name: 'drawings',
       title: 'Drawings',
@@ -468,9 +468,10 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: 'scaffolding' }, async $ => {
+  // "/scaffolding browser" opens it in the browser panel, where the app's own picker can select any part of it.
+  on('command.run', { command: 'scaffolding' }, async ($, e) => {
     const { list, board } = await refresh($)
-    await openPlanner($)
+    await (e.args.trim().toLowerCase() === 'browser' ? openLive($) : openPlanner($))
 
     return { text: `${list.length} diagrams and ${board.tickets.length} tickets in Scaffolding Blueprint.` }
   })
