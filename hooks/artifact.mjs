@@ -69,9 +69,9 @@ export const isOlder = (mine, theirs) => {
 }
 const lastChange = ticket => Number(ticket.edited) || Number(ticket.log?.at(-1)?.[0]) || Number(ticket.at) || 0
 
-/** Every document the planner should hold, by its path: the plan, each ticket, each kept drawing. */
-export const docsOf = (plan, board, drawings) => {
-  const docs = new Map([['planner/plan', { projects: plan.projects ?? [], lists: plan.lists ?? [], edited: Number(plan.edited) || 0 }]])
+/** Every document the planner should hold, by its path: the plan, the data points, each ticket, each kept drawing. */
+export const docsOf = (plan, board, drawings, points = {}) => {
+  const docs = new Map([['planner/plan', { projects: plan.projects ?? [], lists: plan.lists ?? [], edited: Number(plan.edited) || 0 }], ['planner/points', { points }]])
   for (const one of board.tickets) docs.set(`tickets/${one.id}`, { ...one, edited: lastChange(one) })
   for (const one of drawings) docs.set(`drawings/${docId(one.id)}`, one)
 

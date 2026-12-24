@@ -12,6 +12,8 @@ export type Ticket = { id: number; title: string; state: string; note: string; g
 /** What goes where in the planner: projects added by hand, the place of a drawing, and the ticket pages people added. */
 export type Plan = { projects: string[]; place: Record<string, { project: string; page: string }>; lists: { project: string; name: string }[]; edited?: number }
 export type Project = { name: string; pages: { kind: string; name: string; versions?: { id: string; when: string; stamp: number }[] }[] }
+/** A named value drawings read: what it is now, when it last changed, and its last changes. */
+export type Points = Record<string, { value: string | number | boolean; at: number; about?: string; log: [number, string | number | boolean][] }>
 export type Board = { next: number; tickets: Ticket[]; reviews: Record<string, { verdict: string; note: string; at: number }> }
 
 declare module 'claude-code' {

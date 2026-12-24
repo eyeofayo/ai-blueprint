@@ -9,6 +9,7 @@ const CONTROLS =
   'button{font:13px var(--font-sans);color:var(--text-primary);background:transparent;border:.5px solid var(--border-strong);border-radius:var(--radius);padding:6px 12px;cursor:pointer}input,select,textarea{font:13px var(--font-sans)}input[type=text],input[type=search],input[type=number],select{color:var(--text-primary);background:transparent;border:.5px solid var(--border-strong);border-radius:var(--radius);height:32px;padding:0 10px;box-sizing:border-box}'
 // A blueprint has square corners: the ones a chat drawing rounds are drawn square here.
 const SQUARE = `#sc-d :is(button,input,select,textarea,.sc-btn,.sc-card,.sc-badge,.sc-bar,.sc-bar b,.sc-field input,${[6, 8, 10, 12, 14, 16, 20].map(px => `[style*="border-radius:${px}px"],[style*="border-radius: ${px}px"]`).join()},[style*="border-radius:var("]){border-radius:0!important}#sc-d svg rect{rx:0;ry:0}`
+const FRESH = '@keyframes sc-fresh{from{background:var(--bg-accent);box-shadow:0 0 0 3px var(--bg-accent)}}.sc-fresh{animation:sc-fresh 2.4s ease-out}@media (prefers-reduced-motion:reduce){.sc-fresh{animation:none}}'
 const EDITOR = `.sc-note{position:absolute;z-index:3;max-width:320px;padding:6px 10px;border-radius:0;background:var(--bg-warning);color:var(--text-warning);font:500 14px/1.35 var(--font-sans)}
 .sc-editing #sc-d *{cursor:move}.sc-editing .sc-note{cursor:move}.sc-editing #sc-d{user-select:none}
 .sc-sel{position:absolute;z-index:4;box-sizing:border-box;border:2px solid var(--fill-accent);border-radius:0;pointer-events:none}
@@ -22,16 +23,21 @@ const EDITOR = `.sc-note{position:absolute;z-index:3;max-width:320px;padding:6px
 .sc-tools button:focus-visible,.sc-chip:focus-visible,.sc-panel input:focus-visible{outline:2px solid var(--fill-accent);outline-offset:2px}
 .sc-type{position:absolute;z-index:5;box-sizing:border-box;margin:0;padding:4px 6px;border:2px solid var(--fill-accent);border-radius:0;background:var(--surface-1);color:var(--text-primary);resize:none;overflow:hidden;outline:none}`
 
+// Words that are a data point, <span data-point="name">what it was when drawn</span>, show its value of now.
+const LIVE = `(function(){var told={};window.scPoints={};var lay=function(first){document.querySelectorAll('#sc-d [data-point]').forEach(function(n){var name=n.getAttribute('data-point');if(!Object.hasOwn(scPoints,name))return;var to=String(scPoints[name]);if(n.textContent===to)return;n.textContent=to;if(first)return;n.classList.remove('sc-fresh');void n.getBoundingClientRect();n.classList.add('sc-fresh')});};addEventListener('message',function(e){if(e.source!==parent||!e.data||!e.data.points)return;var first=!told.yes;told.yes=true;scPoints=e.data.points;lay(first);dispatchEvent(new Event('sc-points'))});lay(true)})()`
+/** A copy to keep on its own: the values of now go with it. */
+export const withPoints = (html, points) => html.replace('window.scPoints={}', () => `window.scPoints=${inScript(points)}`)
+
 export const escaped = text => String(text).replace(/[&<>"]/g, mark => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[mark] ?? mark)
 const inScript = value => JSON.stringify(value).replace(/</g, '\\u003c')
 
 export const drawingPage = (code, edits = {}, chat = '') => `<!doctype html><html><head><meta charset="utf-8"><meta name="chat" content="${escaped(chat)}">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; img-src data: blob:; style-src 'unsafe-inline' ${LIBRARIES} https://fonts.googleapis.com; font-src ${LIBRARIES} https://fonts.gstatic.com; script-src 'unsafe-inline' ${LIBRARIES}">
-<link rel="stylesheet" href="${ICONS}">${fontLinks}<style>${themeCss()}body{position:relative;margin:0;padding:12px 16px;background:transparent;color:var(--text-primary);font:16px/1.7 var(--font-sans)}h1,h2,h3{font-weight:500}a{color:var(--text-accent)}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}${CONTROLS}svg text{font-family:var(--font-sans)}.t,.th{font-size:14px;fill:var(--text-primary)}.th{font-weight:500}.ts{font-size:12px;fill:var(--text-secondary)}.box{fill:var(--surface-1);stroke:var(--border-strong)}.arr{stroke:var(--text-secondary);stroke-width:1.5;fill:none}.node{cursor:pointer}${ramps}${SQUARE}${EDITOR}</style></head><body>
+<link rel="stylesheet" href="${ICONS}">${fontLinks}<style>${themeCss()}body{position:relative;margin:0;padding:12px 16px;background:transparent;color:var(--text-primary);font:16px/1.7 var(--font-sans)}h1,h2,h3{font-weight:500}a{color:var(--text-accent)}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}${CONTROLS}svg text{font-family:var(--font-sans)}.t,.th{font-size:14px;fill:var(--text-primary)}.th{font-weight:500}.ts{font-size:12px;fill:var(--text-secondary)}.box{fill:var(--surface-1);stroke:var(--border-strong)}.arr{stroke:var(--text-secondary);stroke-width:1.5;fill:none}.node{cursor:pointer}${ramps}${SQUARE}${FRESH}${EDITOR}</style></head><body>
 <svg width="0" height="0" style="position:absolute"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5"/></marker></defs></svg>
 <script>window.sendPrompt=function(t){parent.postMessage({say:String(t)},'*')};window.openLink=function(u){parent.postMessage({open:String(u)},'*')}</script>
 <div id="sc-d">${code}</div>
-<div id="sc-n"></div><script type="application/json" id="sc-w">[]</script>
+<div id="sc-n"></div><script>${LIVE}</script><script type="application/json" id="sc-w">[]</script>
 <script type="application/json" id="sc-e">${inScript(edits)}</script>
 <script>${HAND}</script></body></html>`
 

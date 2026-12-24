@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 import { changeBoard, readBoard } from '../hooks/board.mjs'
 import { ALL, changePlan, contents, readPlan } from '../hooks/plan.mjs'
+import { readPoints } from '../hooks/points.mjs'
 import { freshened, nameOf, shownOf, withEdits } from '../hooks/page.mjs'
 import { SOLID, artifactPage, docId, drawingDoc, hashOf, places } from '../hooks/artifact.mjs'
 
@@ -26,17 +27,17 @@ const carry = (id, from, to, as = id) => {
 const here = import.meta.dirname ?? fileURLToPath(new URL('.', import.meta.url))
 // Where Claude's Artifacts panel is not, Scaffolding Blueprint is the same page, served here. Its storage is a stand-in that reads
 // these files and writes back to them.
-const LOCAL = `<script>{let sig='';let data;const subs={tickets:[],drawings:[],plan:[]};
-const fire=()=>{if(!data)return;subs.tickets.forEach(f=>f({docs:data.tickets.map(t=>({id:String(t.id),data:()=>t}))}));subs.drawings.forEach(f=>f({docs:data.drawings.map(d=>({id:d.key,data:()=>d}))}));subs.plan.forEach(f=>f({exists:true,data:()=>data.plan}))};
+const LOCAL = `<script>{let sig='';let data;const subs={tickets:[],drawings:[],plan:[],points:[]};
+const fire=()=>{if(!data)return;subs.tickets.forEach(f=>f({docs:data.tickets.map(t=>({id:String(t.id),data:()=>t}))}));subs.drawings.forEach(f=>f({docs:data.drawings.map(d=>({id:d.key,data:()=>d}))}));subs.plan.forEach(f=>f({exists:true,data:()=>data.plan}));subs.points.forEach(f=>f({exists:true,data:()=>({points:data.points})}))};
 const poll=async()=>{try{const j=await(await fetch('docs?since='+sig)).json();if(!j.same){sig=j.sig;data=j;fire()}}catch{}setTimeout(poll,1500)};poll();
 const send=(path,how,fields)=>fetch('doc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({path,how,fields})}).then(r=>{if(!r.ok)throw new Error('refused');sig=''});
-window.claude={use:async()=>({collection:c=>({onSnapshot:cb=>{(subs[c]??[]).push(cb);fire()}}),doc:p=>({onSnapshot:cb=>{subs.plan.push(cb);fire()},update:f=>send(p,'update',f),set:f=>send(p,'set',f)})})}}</script>`
+window.claude={use:async()=>({collection:c=>({onSnapshot:cb=>{(subs[c]??[]).push(cb);fire()}}),doc:p=>({onSnapshot:cb=>{subs[p==='planner/points'?'points':'plan'].push(cb);fire()},update:f=>send(p,'update',f),set:f=>send(p,'set',f)})})}}</script>`
 const part = name => readFileSync(join(here, 'window', name), 'utf8')
 const page = () => artifactPage(part('artifact.css'), part('artifact.js'), SOLID.map(part).join('\n')).replace('<script type="application/json"', () => `${LOCAL}<script type="application/json"`)
 const stampOf = path => (existsSync(path) ? statSync(path).mtimeMs : 0)
 const docs = since => {
   const ids = idsIn('items')
-  const sig = hashOf([ids, ids.map(id => stampOf(file('items', id))), stampOf(boardFile), stampOf(planFile)])
+  const sig = hashOf([ids, ids.map(id => stampOf(file('items', id))), stampOf(boardFile), stampOf(planFile), stampOf(pointsFile)])
   if (since === sig) return { sig, same: true }
   const now = board()
   const kept = plan()
@@ -46,7 +47,7 @@ const docs = since => {
     return doc && { ...doc, key: docId(id), stamp: `${parseInt(id)}-${stampOf(file('items', id))}` }
   }).filter(Boolean)
 
-  return { sig, tickets: now.tickets, plan: { projects: kept.projects, lists: kept.lists, edited: kept.edited ?? 0 }, drawings }
+  return { sig, tickets: now.tickets, plan: { projects: kept.projects, lists: kept.lists, edited: kept.edited ?? 0 }, points: readPoints(existsSync(pointsFile) ? readFileSync(pointsFile, 'utf8') : ''), drawings }
 }
 // What the page writes, done to the files: a ticket changed or added, the projects and ticket pages, a diagram put aside.
 const take = ({ path, fields }) => {
@@ -77,6 +78,7 @@ const take = ({ path, fields }) => {
 }
 const boardFile = join(folder, 'board.json')
 const planFile = join(folder, 'plan.json')
+const pointsFile = join(folder, 'points.json')
 const plan = () => readPlan(existsSync(planFile) ? readFileSync(planFile, 'utf8') : '')
 const board = () => readBoard(existsSync(boardFile) ? readFileSync(boardFile, 'utf8') : '')
 // Which chat a drawing was made in is written at its top, and never changes.

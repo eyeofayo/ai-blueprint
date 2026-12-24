@@ -14,7 +14,30 @@
     if (one && typeof one === 'object') return Object.fromEntries(Object.entries(one).map(function (e) { return [e[0], /^(id|from|to|kind|state)$/.test(e[0]) ? e[1] : renamed(e[1])]; }));
     return one;
   };
-  data = renamed(data);
+  // A data point is written {{name}}, or {{name|what it was when drawn}}. A field that is nothing else takes the value itself.
+  var STATES = ['design', 'ready', 'building', 'testing', 'waiting', 'done'], POINT = /\{\{\s*([\w.-]+)\s*(?:\|([^{}]*))?\}\}/g;
+  var filled = function (one, field) {
+    if (Array.isArray(one)) return one.map(function (each) { return filled(each); });
+    if (one && typeof one === 'object') return Object.fromEntries(Object.entries(one).map(function (e) { return [e[0], filled(e[1], e[0])]; }).filter(function (e) { return e[1] !== undefined; }));
+    if (typeof one !== 'string' || !/\{\{/.test(one)) return one;
+    var now = one.replace(POINT, function (all, name, was) { var key = name.toLowerCase(); return Object.hasOwn(scPoints, key) ? String(scPoints[key]) : was === undefined ? '–' : was.trim(); });
+    if (field === 'value') { var n = Number(now); return Number.isFinite(n) && n > 0 ? n : 0; }
+    if (field === 'state') { now = now.trim().toLowerCase(); return STATES.indexOf(now) < 0 ? undefined : now; }
+    return now.slice(0, 240);
+  };
+  var asDrawn = renamed(data), held = false, late = false;
+  data = filled(asDrawn);
+  var follow = function () {
+    if (held) { late = true; return; }
+    late = false;
+    var next = filled(asDrawn);
+    if (JSON.stringify(next) === JSON.stringify(data) || kit.check(next).length) return;
+    data = next;
+    if (drawn) drawn.update(data);
+  };
+  addEventListener('sc-points', follow);
+  addEventListener('pointerdown', function () { held = true; }, true);
+  ['pointerup', 'pointercancel'].forEach(function (name) { addEventListener(name, function () { held = false; if (late) setTimeout(follow, 400); }, true); });
   var faults = kit.check(data);
   if (faults.length) return tell('no', faults[0]);
 

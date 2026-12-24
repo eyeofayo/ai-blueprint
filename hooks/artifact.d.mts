@@ -1,4 +1,4 @@
-import type { Board, Drawing, Plan } from '../types'
+import type { Board, Drawing, Plan, Points } from '../types'
 
 export type Doc = Record<string, unknown>
 export type Listed = { id: string; data: Doc; version: number; collection?: string; renumbered?: boolean }
@@ -10,7 +10,7 @@ export const places: (plan: Plan, board: Board, items: (Drawing & { stamp: numbe
 export const docId: (id: string) => string
 export const hashOf: (value: unknown) => string
 export const isOlder: (mine?: string, theirs?: string) => boolean
-export const docsOf: (plan: Plan, board: Board, drawings: Doc[]) => Map<string, Doc>
+export const docsOf: (plan: Plan, board: Board, drawings: Doc[], points?: Points) => Map<string, Doc>
 export const listedDocs: (text: string) => Listed[]
 export const takeBack: (board: Board, plan: Plan, remote: Listed[], now?: number) => boolean
 export const writesFor: (docs: Map<string, Doc>, sent: Record<string, [string, number]>, gone?: string[]) => Write[][]

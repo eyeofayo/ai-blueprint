@@ -129,3 +129,17 @@ test('a diagram can be saved to the Downloads folder before it is deleted', asyn
   expect(JSON.stringify(ran)).toContain('Saved')
   expect([...files].find(([path]) => path.startsWith('C:/Users/me/Downloads/'))?.[1]).toBe('<b>Pay</b>')
 })
+
+test('a live value is set, changed, and refused when it is not one', async ($, on) => {
+  const files = beneath(on)
+  const call = (changes: object[]) => $.tool.call({ tool: 'mcp__scaffolding-blueprint__points', changes } as never).then(ran => JSON.stringify(ran))
+  expect(await call([{ set: 'Shop Orders', value: 3, about: 'Orders today' }])).toContain('shop-orders: 3')
+  expect(await call([{ set: 'shop-orders', value: 4 }])).toContain('shop-orders: 3 to 4')
+  expect(await call([{ set: 'shop-orders', value: 4 }])).toContain('already 4')
+  expect(await call([{ set: 'ticket.1.state', value: 'done' }])).toContain('Not understood')
+  expect(await call([{ set: 'shop-orders', value: { a: 1 } }])).toContain('Not understood')
+  expect(await call([])).toContain('Orders today')
+  const kept = JSON.parse(files.get(`${at}/points.json`) ?? '{}')['shop-orders']
+  expect(kept.log.map((one: [number, number]) => one[1]).join()).toBe('3,4')
+  expect(await call([{ drop: 'shop-orders' }])).toContain('taken out')
+})

@@ -129,3 +129,5 @@ button.more:hover{background:var(--bg-neutral)}
 .tl-axis{position:sticky;top:-16px;z-index:1;background:var(--surface-2);border-bottom:1px solid var(--border);color:var(--text-secondary);font-size:12px}.tl-axis .tl-track span{position:absolute;top:6px;transform:translateX(-50%);white-space:nowrap}
 .whenrow{display:flex;gap:8px;align-items:center;padding:3px 0;font-size:13px}.whenrow .end{margin-left:auto;color:var(--text-secondary)}
 @media (max-width:760px){.tl-row{grid-template-columns:minmax(0,1fr)}.tl-name{padding-bottom:0}.tl-track{margin:0 14px}.tl-axis .tl-name{display:none}}
+
+.points{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}.point{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;padding:12px 14px;border:1px solid var(--border);background:var(--surface-1);font-size:13px}.point b{font-weight:600;font-size:15px}.point .now{font-size:20px;font-variant-numeric:tabular-nums}.point small{grid-column:1/-1;color:var(--text-secondary)}.point .meta{grid-column:1/-1}

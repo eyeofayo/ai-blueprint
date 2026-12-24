@@ -1,11 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, McpToolResult, Register } from 'claude-code'
 
-import type { Board, Drawing, Edits, Ticket, Word } from '../types'
+import type { Board, Drawing, Edits, Points, Ticket, Word } from '../types'
 import { SOLID, artifactPage, docsOf, drawingDoc, hashOf, isOlder, listedDocs, places, takeBack, writesFor } from './artifact.mjs'
 import type { Doc, Listed } from './artifact.d.mts'
 import { boardText, changeBoard, readBoard } from './board.mjs'
 import { drawingPage, nameOf, readEdits, shownOf, withEdits } from './page.mjs'
+import { changePoint, pointsText, readPoints } from './points.mjs'
 import { changePlan, contents, placeOf, readPlan } from './plan.mjs'
 
 const DRAW = 'mcp__visualize__show_widget'
@@ -88,6 +89,29 @@ const onPlan = async ($: EngineInterface, changes: Record<string, unknown>[]) =>
     await $.fs.write(`${folder}/plan.json`, JSON.stringify({ ...plan, edited: Date.now() }, null, 1))
     void sync($)
   }
+
+  return done
+}
+
+const loadPoints = async ($: EngineInterface, folder: string): Promise<Points> => readPoints(await $.fs.read(`${folder}/points.json`).catch(() => ''))
+// A value goes to the planner by itself, ahead of the whole round a sync makes.
+const onPoints = async ($: EngineInterface, changes: Record<string, unknown>[]) => {
+  const folder = await folderOf($)
+  const points = await loadPoints($, folder)
+  const done = changes.map(change => changePoint(points, change))
+  if (!done.some(Boolean)) return done
+  await $.fs.write(`${folder}/points.json`, JSON.stringify(points, null, 1))
+  syncing = syncing.catch(() => undefined).then(async () => {
+    const synced = await loadSynced($, folder)
+    if (!synced) return undefined
+    const data = { points: await loadPoints($, folder) }
+    const wrote = JSON.parse(await ask($, 'db_write', { slug: synced.slug, ops: [{ op: 'set', path: 'planner/points', data }] })) as { results: { version?: number }[] }
+    synced.sent['planner/points'] = [hashOf(data), wrote.results[0]?.version ?? 0]
+    await $.fs.write(`${folder}/artifact.json`, JSON.stringify(synced))
+
+    return synced
+  })
+  void syncing.catch(() => undefined)
 
   return done
 }
@@ -189,7 +213,7 @@ const syncNow = async ($: EngineInterface, create: boolean) => {
     const id = String(one.data['delete'] ?? '')
     if (/^\d+~[\p{L}\p{N}_]+$/u.test(id) && (await $.fs.exists(`${folder}/items/${id}.html`).catch(() => false))) await $.fs.rename(`${folder}/items/${id}.html`, `${folder}/deleted/${id}.html`).catch(() => undefined)
   }
-  const [list, board, plan] = await Promise.all([listed($, folder, 'items'), loadBoard($, folder), loadPlan($, folder)])
+  const [list, board, plan, points] = await Promise.all([listed($, folder, 'items'), loadBoard($, folder), loadPlan($, folder), loadPoints($, folder)])
   if (takeBack(board, plan, remote)) {
     await $.fs.write(`${folder}/board.json`, JSON.stringify(board, null, 1))
     await $.fs.write(`${folder}/plan.json`, JSON.stringify(plan, null, 1))
@@ -201,7 +225,7 @@ const syncNow = async ($: EngineInterface, create: boolean) => {
     if (doc) drawings.push({ ...doc, stamp: `${madeAt(one.id)}-${hashOf(doc['edits'])}` })
   }
   const gone = remote.filter(one => one.renumbered).map(one => `tickets/${one.id}`)
-  for (const batch of writesFor(docsOf(plan, board, drawings), synced.sent, gone)) {
+  for (const batch of writesFor(docsOf(plan, board, drawings, points), synced.sent, gone)) {
     try {
       const results = (JSON.parse(await ask($, 'db_write', { slug: synced.slug, ops: batch.map(({ hash, ...op }) => op) })) as { results: { version?: number }[] }).results
       batch.forEach((one, at) => {
@@ -421,8 +445,16 @@ export const register: Register = (on, options) => {
       name: 'planner',
       title: 'Scaffolding Blueprint',
       description:
-        'The planner beside the chat: everything talked about, kept as pages of diagrams instead of text. Every project has a Plan and a Tickets page by itself, and each inline drawing is a page of its own. Title every drawing project__page, such as shop__opening_day: that puts it on its page, and drawing the same title again replaces the page and keeps the earlier version, so keep titles steady. Give each subject its own page as the talk reaches it, without being asked: one page, one thing. The planner files them under two headings. Diagrams are drawn in solid lines or are flows of boxes and arrows; cards, tables, boards and lists are Pages. Whatever explains how something works, moves or fits together is a diagram: draw it as a flow, tree, stack of layers, bar chart or timeline and always give it its data, as the last thing in its code, so its page draws it in solid lines the user can turn and zoom (the chat still shows only the flat one): <script type="application/json" class="sc-solid">DATA</script>, DATA being one of { kind: "flow", items: [{ id, label, note, state }], links: [{ from, to, label }] }, { kind: "tree", root: { label, note, state, children: [...] } }, { kind: "layers", items: [{ label, note, state }] } (first on top), { kind: "bars", items: [{ label, value, note }], unit } or { kind: "timeline", items: [{ label, when, note, state }] }, in strict JSON; labels short, at most 40 items, state one of design, ready, building, testing, waiting, done, and note, state and link labels optional. With no changes it answers the table of contents: read it to know where the project stands. changes is a list, each { project } (a new project), { list, project } (a ticket page in it), { place: drawing, project, page } (moves a drawing to a page) or { drop: name, project } (removes an empty ticket page).',
+        'The planner beside the chat: everything talked about, kept as pages of diagrams instead of text. Every project has a Plan and a Tickets page by itself, and each inline drawing is a page of its own. Title every drawing project__page, such as shop__opening_day: that puts it on its page, and drawing the same title again replaces the page and keeps the earlier version, so keep titles steady. Give each subject its own page as the talk reaches it, without being asked: one page, one thing. The planner files them under two headings. Diagrams are drawn in solid lines or are flows of boxes and arrows; cards, tables, boards and lists are Pages. Whatever explains how something works, moves or fits together is a diagram: draw it as a flow, tree, stack of layers, bar chart or timeline and always give it its data, as the last thing in its code, so its page draws it in solid lines the user can turn and zoom (the chat still shows only the flat one): <script type="application/json" class="sc-solid">DATA</script>, DATA being one of { kind: "flow", items: [{ id, label, note, state }], links: [{ from, to, label }] }, { kind: "tree", root: { label, note, state, children: [...] } }, { kind: "layers", items: [{ label, note, state }] } (first on top), { kind: "bars", items: [{ label, value, note }], unit } or { kind: "timeline", items: [{ label, when, note, state }] }, in strict JSON; labels short, at most 40 items, state one of design, ready, building, testing, waiting, done, and note, state and link labels optional. Anything in it that will change is written as a data point, {{ticket.12.state|building}} or {{name|value now}}, so it stays true without drawing again (see points). With no changes it answers the table of contents: read it to know where the project stands. changes is a list, each { project } (a new project), { list, project } (a ticket page in it), { place: drawing, project, page } (moves a drawing to a page) or { drop: name, project } (removes an empty ticket page).',
       searchHint: 'planner pages projects plan documentation table of contents diagrams of this chat',
+      inputSchema: { type: 'object', properties: { changes: { type: 'array', items: { type: 'object' } } } },
+    })
+    await $.tool.register({
+      name: 'points',
+      title: 'Live values',
+      description:
+        'Named values that drawings in Scaffolding Blueprint show, so a drawing never has to be made again because a number, a stage or a word in it changed: set the value and every open drawing that shows it follows at once. Use it whenever something you have drawn changes, and give a new drawing data points for what is likely to change. changes is a list, each { set: name, value, about } or { drop: name }; a name is lowercase with dots or dashes, such as mollama.staging; value is a number, a word or a short line; about says what it is in a few plain words. In a drawing’s sc-solid data write {{name|value now}} in any label, note, when, state or value (state must come out as design, ready, building, testing, waiting or done; value as a number). In the drawing’s HTML write <span data-point="name">value now</span>. Tickets are data points already, with nothing to set: ticket.12.state, ticket.12.title, ticket.12.steps, and count.all.building or count.<project in lowercase with dashes>.<stage>, .open or .you (waiting on the user). Prefer those for anything a ticket tracks. Only true values: never set one you have not checked. With no changes it answers the list.',
+      searchHint: 'live value data point update diagram number stage status without redrawing',
       inputSchema: { type: 'object', properties: { changes: { type: 'array', items: { type: 'object' } } } },
     })
     void refresh($).catch(() => undefined)
@@ -454,6 +486,12 @@ export const register: Register = (on, options) => {
       const book = contents(await loadPlan($, folder), board, list.map(one => ({ ...one, stamp: madeAt(one.id) })))
 
       return { result: book.map(project => `${project.name}: ${project.pages.map(page => page.name).join('; ')}`).join('\n') } as never
+    }
+    if (tool === 'mcp__scaffolding-blueprint__points') {
+      const changes = Array.isArray(asked.changes) ? asked.changes.slice(0, 100) : []
+      if (!changes.length) return { result: pointsText(await loadPoints($, await folderOf($))) } as never
+
+      return { result: (await onPoints($, changes)).map((done, at) => done ?? `Not understood: ${JSON.stringify(changes[at])}. A name is lowercase with dots or dashes, and names starting ticket. or count. come from the tickets.`).join('\n') } as never
     }
     if (tool === 'mcp__scaffolding-blueprint__tickets') {
       const lines: string[] = []

@@ -24,6 +24,7 @@
   const tickets = new Map()
   const drawings = new Map()
   let plan = { projects: [], lists: [] }
+  let points = {}
   let db
   const state = { stage: '', peek: null, menu: false, filter: '', doneAll: false, adding: false, shown: '', naming: '', sure: '', flat: false, span: 'day', rowsAll: false }
   let frame
@@ -64,7 +65,7 @@
   const here = () => {
     const [first, second = ''] = location.hash.slice(1).split('--')
     const project = projects().find(one => slug(one) === first) ?? ALL
-    const pages = ['Board', 'Timeline', ...(project === ALL ? ['Bubble'] : []), ...listsOf(project), ...diagramsOf(project).map(one => one.page)]
+    const pages = ['Board', 'Timeline', ...(project === ALL ? ['Bubble', 'Live values'] : []), ...listsOf(project), ...diagramsOf(project).map(one => one.page)]
 
     return { project, page: pages.find(one => slug(one) === second) ?? 'Board' }
   }
@@ -228,6 +229,49 @@
     return [el('div', { class: 'drawhead' }, page === 'Board' && views(project, page), adder(project, page)), chips, el('div', { class: 'board' }, STAGES.map(s => columnOf(s, list, project)))]
   }
 
+  // The values drawings read: the ones Claude keeps, and what the tickets say of themselves.
+  const valuesNow = () => {
+    const all = Object.fromEntries(Object.entries(points).map(([name, one]) => [name, one.value]))
+    for (const t of allTickets()) {
+      all[`ticket.${t.id}.state`] = t.state
+      all[`ticket.${t.id}.title`] = t.title
+      all[`ticket.${t.id}.steps`] = steps(t) || 'no steps'
+    }
+    for (const p of projects()) {
+      const [list, name] = [inProject(p), p === ALL ? 'all' : slug(p)]
+      for (const [s] of STAGES) all[`count.${name}.${s}`] = list.filter(t => t.state === s).length
+      all[`count.${name}.open`] = list.filter(t => t.state !== 'done').length
+      all[`count.${name}.you`] = youCount(p)
+    }
+
+    return all
+  }
+  let told = ''
+  const feed = (always = false) => {
+    if (!frame?.contentWindow) return
+    const values = valuesNow()
+    const now = JSON.stringify(values)
+    if (!always && now === told) return
+    told = now
+    frame.contentWindow.postMessage({ points: values }, '*')
+  }
+  // Which drawings show a value, by the names written in their code.
+  const usedIn = name => {
+    const seen = []
+    for (const p of projects()) for (const d of diagramsOf(p)) if (d.versions[0].code.toLowerCase().split(/data-point=["']|\{\{\s*/).slice(1).some(rest => rest.match(/^[\w.-]+/)?.[0] === name)) seen.push(d.versions[0])
+
+    return seen
+  }
+  const pointsPage = () => {
+    const all = Object.entries(points).sort(([, a], [, b]) => b.at - a.at)
+    if (!all.length) return el('p', { class: 'empty' }, 'No live values yet. Ask Claude to keep a number or a stage live in a diagram.')
+
+    return el('div', { class: 'points' }, all.map(([name, one]) => el('div', { class: 'point' },
+      el('b', {}, one.about || name), el('span', { class: 'now' }, LOOK[one.value] ? stageBadge(one.value, nameOf(one.value)) : String(one.value)),
+      el('small', {}, `${name}, changed ${clock(one.at)}`),
+      el('span', { class: 'meta' }, usedIn(name).map(d => el('button', { class: 'sc-badge', onclick: () => go(d.project, d.page) }, icon('chart-dots-3'), d.page))))))
+  }
+
   // A drawing runs in a sealed frame of its own, on the same sheet as the panel, day or night, and is loaded again only when it changes.
   const SHELL = JSON.parse(document.getElementById('shell').textContent)
   const dress = () => {
@@ -246,7 +290,7 @@
   const frameFor = one => {
     const mark = `${one.id}@${one.stamp}`
     if (frame?.dataset.mark === mark) return frame
-    const made = el('iframe', { class: 'frame', sandbox: 'allow-scripts', title: 'Diagram', 'data-mark': mark, onload: dress })
+    const made = el('iframe', { class: 'frame', sandbox: 'allow-scripts', title: 'Diagram', 'data-mark': mark, onload: () => { dress(); feed(true) } })
     made.style.height = '420px'
     made.srcdoc = pageOf(one)
 
@@ -286,7 +330,7 @@
   // A copy for the person's Downloads folder: one page that opens in any browser, with its pictures and controls inside it.
   const saveCopy = async (one, d) => {
     const filename = `${`${here().project} ${d.page}`.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'Diagram'}.html`
-    const data = pageOf(one)
+    const data = pageOf(one).replace('window.scPoints={}', () => `window.scPoints=${JSON.stringify(valuesNow()).replace(/</g, '\\u003c')}`)
     try {
       const downloads = await window.claude?.use?.('downloads')
       if (downloads) await downloads.save({ filename, data })
@@ -457,7 +501,7 @@
       return put(main, crumb, el('h1', {}, title), head, inside)
     }
     frame = undefined
-    put(main, crumb, el('h1', {}, title), page === 'Bubble' ? bubble() : page === 'Timeline' ? timelinePage(project) : boardPage(project, page), credit())
+    put(main, crumb, el('h1', {}, title), page === 'Bubble' ? bubble() : page === 'Live values' ? pointsPage() : page === 'Timeline' ? timelinePage(project) : boardPage(project, page), credit())
   }
   const drawRight = () => {
     const { project } = here()
@@ -500,6 +544,7 @@
         has('Board') && row('Board', 'layout-kanban'),
         has('Timeline') && row('Timeline', 'timeline'),
         project === ALL && has('Bubble') && row('Bubble', 'circles'),
+        project === ALL && has('Live values') && row('Live values', 'activity'),
         listsOf(project).filter(has).map(name => row(name, 'list-check')),
         project !== ALL && namer('list', 'New ticket page', 'Name of the ticket page', name => { if (!listsOf(project).some(one => same(one, name))) savePlan({ lists: [...(plan.lists ?? []), { project, name }] }); go(project, name) }),
         [['Diagrams', 'chart-dots-3', true], ['Pages', 'file-text', false]].map(([name, mark, kind]) => {
@@ -607,10 +652,11 @@
         // The first time here nothing is marked as new: only what comes after today's visit is.
         if (!marks.since) { marks.since = Date.now(); remember() }
         // The storage may say the same thing again: the page is drawn anew only when something in it changed.
-        const now = JSON.stringify([[...tickets], [...drawings], plan])
+        const now = JSON.stringify([[...tickets], [...drawings], plan, points])
         if (now === drawn) return
         drawn = now
         refresh()
+        feed()
       }, 60)
     }
     const trouble = () => said('The planner could not be read. Close it and open it again.')
@@ -625,6 +671,10 @@
       if (snap.exists) plan = { projects: [], lists: [], ...snap.data() }
       heard()
     }, trouble)
+    db.doc('planner/points').onSnapshot(snap => {
+      points = (snap.exists && snap.data()?.points) || {}
+      if (parts >= 3) heard()
+    }, () => undefined)
   }
   begin()
 }

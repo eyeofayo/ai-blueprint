@@ -80,6 +80,9 @@ function SolidDiagrams(HL, S) {
 .sd-l[data-t=muted]{color:var(--text-muted)}
 .sd-l[data-on]{background:var(--background-color);text-shadow:none;box-shadow:inset 0 0 0 1px var(--primary-color);max-width:none!important;z-index:1}
 .sd-l[data-hide]{visibility:hidden}
+@keyframes sd-fresh{from{background:color-mix(in srgb,var(--primary-color) 32%,var(--background-color));color:var(--text-color)}}
+.sd-l[data-fresh]{animation:sd-fresh 2.4s ease-out}
+@media (prefers-reduced-motion:reduce){.sd-l[data-fresh]{animation:none}}
 `;
   function styleOnce(doc) {
     if (styled.has(doc)) return;
@@ -714,8 +717,12 @@ function SolidDiagrams(HL, S) {
         const bad2 = check(next);
         if (bad2.length) throw new Error('diagram: ' + bad2.join('; '));
         const keepId = sel != null ? plan.items[sel].id : null;
+        const was = new Map(plan.items.map((it) => [String(it.id), textOf(it)])), old = sc.cam, held = { zoom: old.zoom.t, px: old.px.t, py: old.py.t };
         D = next; key = k2; sel = null; hov = null;
         teardown(); build();
+        for (const k of Object.keys(held)) sc.cam[k].x = sc.cam[k].t = held[k];
+        for (const l of live) if (l.item != null && was.get(String(plan.items[l.item].id)) !== textOf(plan.items[l.item])) l.el.dataset.fresh = '';
+        sc.render(clock());
         if (keepId != null) { const i = plan.items.findIndex((it) => it.id === keepId); if (i >= 0) { sel = i; slideNode(); applySel(); readNow(); } else on.pick && on.pick(null); }
       },
       destroy() {
