@@ -169,9 +169,9 @@ const loadSynced = async ($: EngineInterface, folder: string): Promise<Synced | 
 }
 const pageNow = async ($: EngineInterface) => {
   const root = slash($.plugin.root)
-  const [css = '', round = '', js = '', ...solid] = await Promise.all(['artifact.css', 'bubble.js', 'artifact.js', ...SOLID].map(name => $.fs.read(`${root}/live/window/${name}`)))
+  const [css = '', js = '', ...solid] = await Promise.all(['artifact.css', 'artifact.js', ...SOLID].map(name => $.fs.read(`${root}/live/window/${name}`)))
 
-  return artifactPage(css, `${round}\n${js}`, solid.join('\n'))
+  return artifactPage(css, js, solid.join('\n'))
 }
 // A new page, or a newer one after the mod changed, keeps its storage: only the page is sent again. A chat still running an
 // older copy of the mod leaves a newer copy's page alone, or the two would take turns putting their own look on it.

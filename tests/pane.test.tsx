@@ -144,7 +144,7 @@ test('a live value is set, changed, and refused when it is not one', async ($, o
   expect(await call([{ drop: 'shop-orders' }])).toContain('taken out')
 })
 
-test('the page holds the bubble as well as the board', async ($, on) => {
+test('the page it sends holds its whole code', async ($, on) => {
   const pages: string[] = []
   on('mcp.call', (_, e) => {
     const { args } = e as unknown as { args?: { content?: string } }
@@ -152,7 +152,7 @@ test('the page holds the bubble as well as the board', async ($, on) => {
 
     return { value: { content: [{ type: 'text', text: JSON.stringify({ slug: 'a', version: 'v1', url: 'https://claude.ai/a' }) }] } } as never
   })
-  const files = new Map([['bubble.js', 'BUBBLE-CODE'], ['artifact.js', 'BOARD-CODE'], ['plugin.json', '{"version":"1.0.0"}']])
+  const files = new Map([['artifact.js', 'PAGE-CODE'], ['plugin.json', '{"version":"1.0.0"}']])
   beneath(on, files)
   on('session.attach', (_, e) => ({ clientId: e.clientId }))
   on('store.get', () => ({ value: 3 }) as never)
@@ -161,5 +161,5 @@ test('the page holds the bubble as well as the board', async ($, on) => {
   await $.tool.call({ tool: 'mcp__scaffolding-blueprint__tickets', changes: [{ add: { title: 'Order the beans' } }] } as never)
   for (let turn = 0; turn < 900; turn += 1) await Promise.resolve()
   expect(pages.length > 0).toBe(true)
-  expect(pages[0].indexOf('BUBBLE-CODE') > 0 && pages[0].indexOf('BUBBLE-CODE') < pages[0].indexOf('BOARD-CODE')).toBe(true)
+  expect(pages[0].includes('PAGE-CODE')).toBe(true)
 })
