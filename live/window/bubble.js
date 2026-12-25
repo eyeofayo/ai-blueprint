@@ -20,6 +20,7 @@ const TicketBubble = (host, on) => {
   let ran = 0
   let settling = 0
   let raf = 0
+  let late = 0
   let dead = false
   const colours = new Map()
   const ink = name => { if (!colours.has(name)) colours.set(name, on.colour(name)); return colours.get(name) }
@@ -106,7 +107,10 @@ const TicketBubble = (host, on) => {
     }
     return c
   }
-  const wake = () => { if (!raf && !dead) { ran = 0; raf = requestAnimationFrame(frame) } }
+  // Where the browser holds a page's animation back, the view goes straight to where it was going.
+  const land = () => { cancelAnimationFrame(raf); Object.assign(cam, goal); host.classList.add('flat'); frame(performance.now()) }
+  const next = () => { raf = requestAnimationFrame(now => { host.classList.remove('flat'); frame(now) }); late = setTimeout(land, 300) }
+  const wake = () => { if (!raf && !dead) { ran = 0; next() } }
   const glide = (to, how = 5) => { Object.assign(goal, to); pace = quiet.matches ? 1000 : how; wake() }
   const home = (now = false) => {
     const to = framed(globes, FRONT)
@@ -260,6 +264,7 @@ const TicketBubble = (host, on) => {
   }
   const frame = now => {
     raf = 0
+    clearTimeout(late)
     if (dead) return
     const dt = ran ? Math.min(0.05, (now - ran) / 1000) : 0.016
     ran = now
@@ -284,7 +289,7 @@ const TicketBubble = (host, on) => {
     }
     paint()
     if (inside && !ready && Math.abs(off) < 0.06) { ready = true; on.open(inside) }
-    if (!still) raf = requestAnimationFrame(frame)
+    if (!still) next()
   }
   let settled = null
   let ready = false
@@ -476,6 +481,6 @@ const TicketBubble = (host, on) => {
     inside: () => ready,
     /** Where a ticket's ball is now, for a check. */
     where: id => { const one = seen.find(each => each.ball?.t.id === id); return one && { x: one.x, y: one.y, r: one.r, back: one.back } },
-    destroy: () => { dead = true; cancelAnimationFrame(raf); over.abort(); sizes.disconnect(); theme.disconnect(); canvas.remove() },
+    destroy: () => { dead = true; cancelAnimationFrame(raf); clearTimeout(late); over.abort(); sizes.disconnect(); theme.disconnect(); canvas.remove() },
   }
 }

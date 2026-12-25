@@ -37,6 +37,10 @@ claude plugin install scaffolding-blueprint --marketplace eyeofayo/scaffolding-b
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `eyeofayo/scaffolding-blueprint`, then Add plugin.
 
+## On another computer
+
+Open Scaffolding Blueprint from the Artifacts (or outputs) section of Claude on any computer signed in to the same Claude account, or from its link. It is the same page with the same tickets and diagrams, so there is nothing to install there. Install the mod only on the computer where Claude does the work: a second one starts a Blueprint of its own.
+
 ## Where things are kept
 
 On your computer, in `~/.claude/scaffolding-drawings/<project>`: each diagram as an HTML file, the tickets in `board.json`. A copy is kept in the Artifacts panel page's own storage, on your Claude account and private to you, so the panel can show it. Where there is no Artifacts panel, the same page opens from a small server on your computer only, at an address with a secret that is new each time. A diagram runs in a sealed frame and cannot change anything itself.
