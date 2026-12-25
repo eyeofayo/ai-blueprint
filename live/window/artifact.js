@@ -984,7 +984,6 @@ const TicketBubble = (host, on) => {
     const answer = picked || said.join(' / ')
     const key = keyOf(t, t.decisions[i])
     state.made.set(key, true)
-    state.clearing = ''
     state.typed.delete(key)
     const focus = document.activeElement?.id
     change(t, { decisions: t.decisions.map((each, at) => (at === i ? { ...each, answer, said } : each)) }).then(yes => yes && toast(answer ? 'Saved. Claude has it.' : 'Cleared.'))
@@ -1005,9 +1004,8 @@ const TicketBubble = (host, on) => {
       one.why && el('span', { class: 'why' }, one.why),
       (one.options ?? []).map((name, at) => el('button', { class: 'choice', id: `${id}-${at}`, 'aria-pressed': String(picked === name), onclick: () => decide(t, i, picked === name ? '' : name, said) },
         icon(picked === name ? 'circle-check' : 'circle'), el('span', {}, name), one.pick === name && el('span', { class: 'sc-badge accent' }, 'Recommended'))),
-      said.map((words, at) => el('div', { class: 'said' }, icon('message'), el('span', {}, words), el('button', { class: 'sc-btn xs', 'aria-label': `Delete the message: ${words}`, title: 'Delete this message', onclick: () => decide(t, i, picked, said.filter((_, n) => n !== at)) }, icon('x')))),
-      el('form', { class: 'own', onsubmit: e => { e.preventDefault(); const text = typed.value.trim(); if (text) decide(t, i, picked, [...said, text]) } }, typed, mic(`${id}-own`, one.ask), send),
-      one.answer && el('button', { class: 'sc-btn danger xs clear', id: `${id}-clear`, onclick: () => { if (state.clearing === key) return decide(t, i, '', []); state.clearing = key; draw(); document.getElementById(`${id}-clear`)?.focus({ preventScroll: true }) } }, icon('trash'), state.clearing === key ? 'Press again to delete it all' : 'Delete all'))
+      said.map((words, at) => el('div', { class: 'said' }, icon('message'), el('span', {}, words), el('button', { class: 'sc-btn danger xs', 'aria-label': `Delete the message: ${words}`, title: 'Delete this message', onclick: () => decide(t, i, picked, said.filter((_, n) => n !== at)) }, icon('x')))),
+      el('form', { class: 'own', onsubmit: e => { e.preventDefault(); const text = typed.value.trim(); if (text) decide(t, i, picked, [...said, text]) } }, typed, mic(`${id}-own`, one.ask), send))
   }
   const decisionsPage = project => {
     const every = inProject(project).filter(t => t.state !== 'done').flatMap(t => (t.decisions ?? []).map((one, i) => ({ t, one, i, key: keyOf(t, one) })))
