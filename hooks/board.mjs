@@ -48,9 +48,11 @@ const decisionsOf = (list, was = []) => list.map(one => {
   const ask = text(one?.ask, 240)
   const options = [...new Set((Array.isArray(one?.options) ? one.options : []).map(each => text(each, 120)).filter(Boolean))].slice(0, 6)
   const pick = options.find(each => each === text(one?.pick, 120))
-  const answer = text(one?.answer ?? was.find(each => each.ask === ask)?.answer, 400)
+  const before = was.find(each => each.ask === ask)
+  const answer = text(one?.answer ?? before?.answer, 2000)
+  const said = (Array.isArray(one?.said) ? one.said : one?.answer === undefined ? before?.said ?? [] : []).map(each => text(each, 1000)).filter(Boolean).slice(0, 30)
 
-  return { ask, options, ...(pick && { pick }), ...(text(one?.why, 400) && { why: text(one.why, 400) }), ...(answer && { answer }) }
+  return { ask, options, ...(pick && { pick }), ...(text(one?.why, 400) && { why: text(one.why, 400) }), ...(answer && { answer }), ...(said.length && { said }) }
 }).filter(one => one.ask).slice(0, 12)
 /** Where a step is done: a page on the web or on this computer's own server, never anything else. */
 const linkOf = value => {
@@ -118,7 +120,7 @@ export const boardText = board =>
   STATES.map(([kind, name]) => {
     const list = board.tickets.filter(one => one.state === kind)
 
-    return list.length ? `${name}:\n${list.map(one => `- #${one.id} ${one.title}${one.group ? ` (${one.group})` : ''}${one.you && one.state !== 'done' ? ' [waiting on you]' : ''}${one.due ? `, due ${one.due}` : ''}${one.note ? `: ${one.note}` : ''}${one.reply ? `\n  The user answered: ${one.reply}` : ''}${(one.decisions || []).map(each => `\n  - Decision: ${each.ask} ${each.answer ? `The user chose: ${each.answer}` : '(not answered)'}`).join('')}${(one.points || []).map(point => `\n  - [${point.done ? 'x' : ' '}] ${point.text}`).join('')}`).join('\n')}` : ''
+    return list.length ? `${name}:\n${list.map(one => `- #${one.id} ${one.title}${one.group ? ` (${one.group})` : ''}${one.you && one.state !== 'done' ? ' [waiting on you]' : ''}${one.due ? `, due ${one.due}` : ''}${one.note ? `: ${one.note}` : ''}${one.reply ? `\n  The user answered: ${one.reply}` : ''}${(one.decisions || []).map(each => `\n  - Decision: ${each.ask} ${each.answer ? `The user chose: ${[each.answer, ...(each.options?.includes(each.answer) ? each.said ?? [] : [])].join(' / ')}` : '(not answered)'}`).join('')}${(one.points || []).map(point => `\n  - [${point.done ? 'x' : ' '}] ${point.text}`).join('')}`).join('\n')}` : ''
   })
     .filter(Boolean)
     .join('\n\n') || 'No tickets yet.'

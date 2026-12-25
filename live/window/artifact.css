@@ -103,6 +103,7 @@ button.more:hover{background:var(--bg-neutral)}
 .menu .sheets{padding:12px 0 16px}
 .credit{margin-top:16px;text-align:right;font-size:11px;color:var(--text-muted)}
 .credit a{color:var(--text-accent)}
+.said{display:flex;gap:8px;align-items:flex-start;margin-top:8px;padding:8px 10px;border:1px solid var(--fill-accent);background:var(--bg-accent);font-size:14px;line-height:1.35}.said i{font-size:18px}.said>i{color:var(--text-accent)}.said span{flex:1;min-width:0;overflow-wrap:anywhere}.said .sc-btn{width:26px;height:26px;margin:-4px -4px -4px 0;padding:0}.clear{margin-top:8px}
 .mic{flex:none}.mic[aria-pressed=true] i{animation:hear 1.2s ease-in-out infinite}@keyframes hear{50%{opacity:.35}}.finder{display:flex;gap:8px;margin-bottom:8px}.menu .finder .sc-field{flex:1;min-width:0;margin:0}.finder .mic{height:34px}@media(prefers-reduced-motion:reduce){.mic i{animation:none!important}}
 .unsaved{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:41;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;width:max-content;max-width:min(680px,calc(100% - 24px));padding:10px 14px;border:1px solid var(--text-danger);background:var(--surface-2);font-size:14px}.unsaved b{color:var(--text-danger);font-weight:600}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;background:var(--text-primary);color:var(--surface-1);padding:8px 14px;border-radius:0;font-size:13px}

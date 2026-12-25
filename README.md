@@ -8,7 +8,7 @@ It opens by itself in the Claude desktop app, in the side panel beside your chat
 
 - **Projects** run down the left. Each has a board of six stages: Design, Ready, Building, Testing, Waiting and Done. Drag a card to move it.
 - **Timeline** is the same tickets over time: when each was asked for, when it was being built and tested, and when it was done. Today, the last 7 days, or everything.
-- **Decisions** gathers every decision waiting on you, from every ticket, on one page: press a choice or type your own answer once.
+- **Decisions** gathers every decision waiting on you, from every ticket, on one page: press a choice, add as many messages as you like, and delete one or all of them.
 - **Bubble** is everything in 3D: a glass ball for each project with its tickets inside. Turn it, zoom in, drag tickets about, and press one to fly inside it, where its details and decisions open.
 - **Every ticket says what it needs**: what you asked for, what Claude recommends, each decision with its choices as buttons, your steps and Claude’s. A card that needs you carries a red badge with how much is left to decide and to do. What you press or write there, Claude reads at the end of the next turn.
 - **Everything Claude draws is a page**, listed in the round button at the bottom left: diagrams under one heading, cards and tables to read under another. Drawn again, it replaces the page and the earlier version stays behind it.

@@ -55,15 +55,16 @@ test('a ticket keeps what was asked, the advice, and the answers given on it', a
   const call = (changes: object[]) => $.tool.call({ tool: 'mcp__scaffolding-blueprint__tickets', changes } as never)
   const decisions = [{ ask: 'Which day?', options: ['Friday', 'Saturday'], pick: 'Saturday', why: 'More people come.' }]
   await call([{ add: { title: 'Open the shop', you: true, asked: 'Open this month.', advice: 'A Saturday.', decisions, points: [{ text: 'Order cups', who: 'claude' }, { text: 'Pay the rent', who: 'you', link: 'http://localhost:3000/rent' }, { text: 'Not a page', who: 'you', link: 'javascript:alert(1)' }] } }])
-  await call([{ set: 'shop', decisions: [{ ...decisions[0], answer: 'Friday' }] }])
+  await call([{ set: 'shop', decisions: [{ ...decisions[0], answer: 'Friday', said: ['Make it blue.', 'Keep the old one.'] }] }])
   await call([{ set: 'shop', decisions }])
   const ticket = JSON.parse(files.get(`${at}/board.json`) ?? '{}').tickets[0]
   expect(ticket.asked).toBe('Open this month.')
   expect(ticket.decisions[0].answer).toBe('Friday')
+  expect(ticket.decisions[0].said).toEqual(['Make it blue.', 'Keep the old one.'])
   expect(ticket.points[1].who).toBe('you')
   expect(ticket.points[1].link).toBe('http://localhost:3000/rent')
   expect(ticket.points[2].link).toBe(undefined)
-  expect(JSON.stringify(await call([]))).toContain('The user chose: Friday')
+  expect(JSON.stringify(await call([]))).toContain('The user chose: Friday / Make it blue. / Keep the old one.')
 })
 
 test('a drawing takes its place in the planner from its title, and the table of contents says so', async ($, on) => {

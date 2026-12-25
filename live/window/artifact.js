@@ -615,7 +615,7 @@ const TicketBubble = (host, on) => {
     const lines = [...unsaved].filter(([path]) => path.startsWith('tickets/')).flatMap(([path, { fields }]) => {
       const t = tickets.get(path.slice(8))
 
-      return [...(fields.decisions ?? []).filter(one => one.answer).map(one => `${one.ask} ${one.answer}`), fields.reply && `My answer: ${fields.reply}`, fields.state && `Move it to ${nameOf(fields.state)}`].filter(Boolean).map(text => `#${path.slice(8)} ${t?.title ?? ''}: ${text}`)
+      return [...(fields.decisions ?? []).filter(one => one.answer).map(one => `${one.ask} ${wordsOf(one)}`), fields.reply && `My answer: ${fields.reply}`, fields.state && `Move it to ${nameOf(fields.state)}`].filter(Boolean).map(text => `#${path.slice(8)} ${t?.title ?? ''}: ${text}`)
     })
     document.body.append(el('div', { class: 'unsaved', role: 'alert' }, el('b', {}, `${unsaved.size} not saved yet`), el('span', {}, `Kept in this browser. Reason: ${refused}`),
       el('span', { class: 'pair' }, el('button', { class: 'sc-btn xs', onclick: () => [...unsaved.keys()].forEach(path => void sendIt(path)) }, icon('refresh'), 'Try again'),
@@ -976,42 +976,51 @@ const TicketBubble = (host, on) => {
   // Every question still open, on one page. One answered on this visit stays where it is until the page is left.
   const toDecide = t => (t.decisions ?? []).filter(one => !one.answer)
   const keyOf = (t, one) => `${t.id} ${one.ask}`
-  const decide = (t, i, answer) => {
-    const one = t.decisions[i]
-    const key = keyOf(t, one)
-    if (answer) state.made.set(key, answer)
-    else state.made.delete(key)
+  // An answer is the choice that was pressed, the messages added to it, or both.
+  const pickOf = one => ((one.options ?? []).includes(one.answer) ? one.answer : '')
+  const saidOf = one => one.said ?? (one.answer && !pickOf(one) ? [one.answer] : [])
+  const wordsOf = one => [pickOf(one), ...saidOf(one)].filter(Boolean).join(' / ')
+  const decide = (t, i, picked, said) => {
+    const answer = picked || said.join(' / ')
+    const key = keyOf(t, t.decisions[i])
+    state.made.set(key, true)
+    state.clearing = ''
     state.typed.delete(key)
     const focus = document.activeElement?.id
-    change(t, { decisions: t.decisions.map((each, at) => (at === i ? { ...each, answer } : each)) }).then(yes => yes && toast(answer ? 'Saved. Claude has it.' : 'Taken back.'))
+    change(t, { decisions: t.decisions.map((each, at) => (at === i ? { ...each, answer, said } : each)) }).then(yes => yes && toast(answer ? 'Saved. Claude has it.' : 'Cleared.'))
     if (focus) document.getElementById(focus)?.focus({ preventScroll: true })
   }
   const decisionBox = (t, one, i, over) => {
     const key = keyOf(t, one)
     const id = `d-${t.id}-${i}`
-    const own = one.answer && !(one.options ?? []).includes(one.answer) ? one.answer : ''
-    const typed = el('input', { id: `${id}-own`, type: 'text', maxlength: 400, placeholder: own ? 'Change your answer' : 'Or type your own answer', 'aria-label': `Your own answer to: ${one.ask}` })
+    const picked = pickOf(one)
+    const said = saidOf(one)
+    const typed = el('input', { id: `${id}-own`, type: 'text', maxlength: 1000, placeholder: one.answer ? 'Add another message' : 'Or type your own answer', 'aria-label': `Your own answer to: ${one.ask}` })
     typed.value = state.typed.get(key) ?? ''
-    const send = el('button', { class: 'sc-btn xs', id: `${id}-save`, disabled: !typed.value.trim() }, 'Save')
+    const send = el('button', { class: 'sc-btn xs', id: `${id}-save`, disabled: !typed.value.trim() }, 'Add')
     typed.oninput = () => { if (typed.value) state.typed.set(key, typed.value); else state.typed.delete(key); send.disabled = !typed.value.trim() }
 
     return el('div', { class: `decide${one.answer ? ' made' : ''}`, role: 'group', 'aria-label': one.ask }, over,
       el('b', {}, one.ask),
       one.why && el('span', { class: 'why' }, one.why),
-      (one.options ?? []).map((name, at) => el('button', { class: 'choice', id: `${id}-${at}`, 'aria-pressed': String(one.answer === name), onclick: () => decide(t, i, one.answer === name ? '' : name) },
-        icon(one.answer === name ? 'circle-check' : 'circle'), el('span', {}, name), one.pick === name && el('span', { class: 'sc-badge accent' }, 'Recommended'))),
-      own && el('button', { class: 'choice', id: `${id}-mine`, 'aria-pressed': 'true', onclick: () => decide(t, i, '') }, icon('circle-check'), el('span', {}, own), el('span', { class: 'sc-badge' }, 'Your words')),
-      el('form', { class: 'own', onsubmit: e => { e.preventDefault(); const text = typed.value.trim(); if (text) decide(t, i, text) } }, typed, mic(`${id}-own`, one.ask), send))
+      (one.options ?? []).map((name, at) => el('button', { class: 'choice', id: `${id}-${at}`, 'aria-pressed': String(picked === name), onclick: () => decide(t, i, picked === name ? '' : name, said) },
+        icon(picked === name ? 'circle-check' : 'circle'), el('span', {}, name), one.pick === name && el('span', { class: 'sc-badge accent' }, 'Recommended'))),
+      said.map((words, at) => el('div', { class: 'said' }, icon('message'), el('span', {}, words), el('button', { class: 'sc-btn xs', 'aria-label': `Delete the message: ${words}`, title: 'Delete this message', onclick: () => decide(t, i, picked, said.filter((_, n) => n !== at)) }, icon('x')))),
+      el('form', { class: 'own', onsubmit: e => { e.preventDefault(); const text = typed.value.trim(); if (text) decide(t, i, picked, [...said, text]) } }, typed, mic(`${id}-own`, one.ask), send),
+      one.answer && el('button', { class: 'sc-btn danger xs clear', id: `${id}-clear`, onclick: () => { if (state.clearing === key) return decide(t, i, '', []); state.clearing = key; draw(); document.getElementById(`${id}-clear`)?.focus({ preventScroll: true }) } }, icon('trash'), state.clearing === key ? 'Press again to delete it all' : 'Delete all'))
   }
   const decisionsPage = project => {
-    const rows = inProject(project).filter(t => t.state !== 'done').flatMap(t => (t.decisions ?? []).map((one, i) => ({ t, one, i, key: keyOf(t, one) }))).filter(({ one, key }) => !one.answer || state.made.has(key))
+    const every = inProject(project).filter(t => t.state !== 'done').flatMap(t => (t.decisions ?? []).map((one, i) => ({ t, one, i, key: keyOf(t, one) })))
+    const rows = every.filter(({ one, key }) => !one.answer || state.made.has(key) || state.answered)
+    const old = every.filter(({ one }) => one.answer).length
     const left = rows.filter(({ one }) => !one.answer).length
     const groups = [...new Set(rows.map(({ t }) => t.group || 'No project'))].sort((a, b) => projects().indexOf(a) - projects().indexOf(b))
-    const said = rows.filter(({ one }) => one.answer)
+    const said = rows.filter(({ one, key }) => one.answer && state.made.has(key))
 
     return [
       el('div', { class: 'drawhead' }, views(project, 'Decisions'), el('span', { class: 'sc-badge' }, icon('help-circle'), `${left} to decide`), said.length > 0 && el('span', { class: 'sc-badge success' }, icon('circle-check'), `${said.length} decided now`),
-        said.length > 0 && el('button', { class: 'sc-btn solid xs', onclick: () => talk(['My decisions:', ...said.map(({ t, one }) => `#${t.id} ${one.ask} ${one.answer}`)].join('\n')) }, icon('message'), 'Tell Claude now')),
+        said.length > 0 && el('button', { class: 'sc-btn solid xs', onclick: () => talk(['My decisions:', ...said.map(({ t, one }) => `#${t.id} ${one.ask} ${wordsOf(one)}`)].join('\n')) }, icon('message'), 'Copy for the chat'),
+        old > 0 && el('button', { class: 'sc-btn xs', 'aria-pressed': String(!!state.answered), onclick: () => { state.answered = !state.answered; draw() } }, icon('history'), `Answered ${old}`)),
       !rows.length && el('p', { class: 'empty' }, 'Nothing to decide.'),
       groups.map(name => el('section', { class: 'sect' }, project === ALL && el('h2', { class: 'grouphead' }, name),
         el('div', { class: 'decides' }, rows.filter(({ t }) => (t.group || 'No project') === name).map(({ t, one, i }) => decisionBox(t, one, i, el('button', { class: 'onticket', onclick: () => openPeek(t) }, `#${t.id} ${t.title}`, icon('chevron-right')))))))]
@@ -1247,7 +1256,9 @@ const TicketBubble = (host, on) => {
   const refresh = () => {
     if (ear || (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) && document.activeElement.value)) return void (waiting = true)
     waiting = false
+    const at = document.activeElement?.id
     draw()
+    if (at) document.getElementById(at)?.focus({ preventScroll: true })
   }
   addEventListener('focusout', () => setTimeout(() => { if (waiting) refresh() }))
 
