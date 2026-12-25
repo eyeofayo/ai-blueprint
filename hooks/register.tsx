@@ -204,7 +204,12 @@ const syncNow = async ($: EngineInterface, create: boolean) => {
   const folder = await folderOf($)
   const was = await loadSynced($, folder)
   if (!was && !create) return undefined
-  const synced = await putPage($, was)
+  // A page that will not take the newer look still takes the tickets.
+  const synced = await putPage($, was).catch(error => {
+    if (!was) throw error
+
+    return was
+  })
   await $.fs.write(`${folder}/artifact.json`, JSON.stringify(synced))
   const remote = await pull($, synced.slug, !Object.keys(synced.sent).length)
   for (const one of remote) synced.sent[`${one.collection}/${one.id}`] = [hashOf(one.data), one.version]
