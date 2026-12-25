@@ -568,9 +568,58 @@ const TicketBubble = (host, on) => {
   const isNew = (project, d) => (marks[`${slug(project)}--${slug(d.page)}`] ?? marks.since ?? 0) < d.versions[0].made
 
   const toast = text => { const t = el('div', { class: 'toast', role: 'status' }, text); document.body.append(t); setTimeout(() => t.remove(), 3200) }
-  const write = async (path, fields, how = 'update') => {
-    if (!db) return toast('Still connecting. Try again in a moment.')
-    await db.doc(path)[how](fields).catch(() => toast('That could not be saved. Try again.'))
+  // What was changed here stays in this browser until the storage has answered that it holds it, and is sent again until it does.
+  const unsaved = new Map((() => { try { return JSON.parse(localStorage.getItem('unsaved')) ?? [] } catch { return [] } })())
+  const sending = new Set()
+  let refused = ''
+  const hold = () => { try { localStorage.setItem('unsaved', JSON.stringify([...unsaved])) } catch { /* they are held while the page is open */ } }
+  const joined = (was, fields) => ({ ...was, ...fields, ...(fields.decisions && was?.decisions && { decisions: was.decisions.map(one => ({ ...one, ...fields.decisions.find(each => each.ask === one.ask) })) }) })
+  const putBack = () => { for (const [path, { fields }] of unsaved) if (path.startsWith('tickets/')) tickets.set(path.slice(8), joined(tickets.get(path.slice(8)), fields)) }
+  const sendIt = async path => {
+    if (sending.has(path)) return false
+    sending.add(path)
+    try {
+      for (let turn = 0; unsaved.has(path); turn += 1) {
+        const one = unsaved.get(path)
+        try {
+          if (!db) throw new Error('still connecting')
+          await Promise.race([db.doc(path)[one.how](one.fields), new Promise((_, no) => setTimeout(() => no(new Error('no answer from the storage')), 12000))])
+          if (unsaved.get(path) === one) unsaved.delete(path)
+          hold()
+          refused = ''
+          turn = -1
+        } catch (error) {
+          refused = String(error?.code ? `${error.code}: ${error.message ?? ''}` : error?.message ?? error).slice(0, 160)
+          if (turn > 1) return false
+          await new Promise(done => setTimeout(done, [1000, 4000][turn]))
+        }
+      }
+
+      return true
+    } finally {
+      sending.delete(path)
+      drawUnsaved()
+    }
+  }
+  const write = (path, fields, how = 'update') => {
+    const was = unsaved.get(path)
+    unsaved.set(path, { how: was?.how === 'set' ? 'set' : how, fields: { ...was?.fields, ...fields } })
+    hold()
+
+    return sendIt(path)
+  }
+  // Said plainly, with the reason, for as long as something is not saved; the words can be taken to the chat instead.
+  const drawUnsaved = () => {
+    document.querySelector('.unsaved')?.remove()
+    if (!unsaved.size || !refused) return
+    const lines = [...unsaved].filter(([path]) => path.startsWith('tickets/')).flatMap(([path, { fields }]) => {
+      const t = tickets.get(path.slice(8))
+
+      return [...(fields.decisions ?? []).filter(one => one.answer).map(one => `${one.ask} ${one.answer}`), fields.reply && `My answer: ${fields.reply}`, fields.state && `Move it to ${nameOf(fields.state)}`].filter(Boolean).map(text => `#${path.slice(8)} ${t?.title ?? ''}: ${text}`)
+    })
+    document.body.append(el('div', { class: 'unsaved', role: 'alert' }, el('b', {}, `${unsaved.size} not saved yet`), el('span', {}, `Kept in this browser. Reason: ${refused}`),
+      el('span', { class: 'pair' }, el('button', { class: 'sc-btn xs', onclick: () => [...unsaved.keys()].forEach(path => void sendIt(path)) }, icon('refresh'), 'Try again'),
+        lines.length > 0 && el('button', { class: 'sc-btn solid xs', onclick: () => talk(`My decisions:\n${lines.join('\n')}`) }, icon('message'), 'Give them to Claude'))))
   }
   const change = (one, fields) => {
     const was = tickets.get(String(one.id)) ?? one
@@ -578,7 +627,8 @@ const TicketBubble = (host, on) => {
     const next = { ...(OLD[was.state] && { state: OLD[was.state], you: true }), ...fields, ...log, edited: Date.now() }
     tickets.set(String(one.id), { ...was, ...next })
     draw()
-    write(`tickets/${one.id}`, next)
+
+    return write(`tickets/${one.id}`, next)
   }
   const addTicket = (title, project, page) => {
     // Numbers given here start far from the ones given on the computer, so two made at once never meet.
@@ -592,6 +642,48 @@ const TicketBubble = (host, on) => {
     plan = { projects: plan.projects ?? [], lists: plan.lists ?? [], ...next, edited: Date.now() }
     write('planner/plan', { projects: plan.projects, lists: plan.lists, edited: plan.edited }, 'set')
   }
+  // Speaking instead of typing: Claude's dictation writes into the box its microphone stands beside.
+  let voice = null
+  let ear = null
+  const micLook = on => [icon(on ? 'player-stop' : 'microphone'), on && 'Stop']
+  const paintMics = () => document.querySelectorAll('.mic').forEach(n => { const on = ear?.id === n.dataset.for; n.setAttribute('aria-pressed', String(on)); n.replaceChildren(...micLook(on).filter(Boolean)) })
+  const quiet = () => { if (ear) { ear = null; paintMics(); voice.stop().catch(() => undefined) } }
+  const spoken = (text, settled) => {
+    const field = ear && [...document.querySelectorAll(`[id="${ear.id}"]`)].pop()
+    if (!field) return quiet()
+    if (field.value !== ear.shown) ear.base = field.value
+    const all = [ear.base.trimEnd(), text.trim()].filter(Boolean).join(' ')
+    ear.shown = field.maxLength > 0 ? all.slice(0, field.maxLength) : all
+    if (settled) ear.base = ear.shown
+    field.value = ear.shown
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const hush = () => { ear = null; paintMics(); if (waiting) refresh() }
+  const talkInto = id => {
+    if (ear?.id === id) return void voice.stop().then(hush, hush)
+    const value = [...document.querySelectorAll(`[id="${id}"]`)].pop()?.value ?? ''
+    const going = !!ear
+    ear = { id, base: value, shown: value }
+    paintMics()
+    if (!going) voice.start().catch(error => {
+      hush()
+      if (error?.code !== 'not_granted') return toast('The microphone did not start. Press it again.')
+      voice = null
+      document.querySelectorAll('.mic').forEach(n => n.remove())
+      toast('The microphone is not allowed here, so type instead.')
+    })
+  }
+  const mic = (id, label) => voice && el('button', { class: 'sc-btn xs mic', type: 'button', 'data-for': id, 'aria-label': `Speak: ${label}`, title: 'Speak instead of typing', 'aria-pressed': String(ear?.id === id), onclick: e => { e.preventDefault(); e.stopPropagation(); talkInto(id) } }, micLook(ear?.id === id))
+  const listen = async () => {
+    const found = await window.claude?.use?.('dictation')
+    if (!found) return
+    voice = found
+    voice.onPartial(({ text }) => spoken(text))
+    voice.onFinal(({ text }) => spoken(text, true))
+    voice.onState(({ state: now }) => { if (now === 'idle' && ear) hush() })
+    document.addEventListener('submit', quiet, true)
+    refresh()
+  }
   // A small box that asks for a name in place, for a new project or a new ticket page.
   const namer = (kind, label, hint, done) => {
     if (state.naming !== kind) return el('button', { class: 'proj', onclick: e => { e.stopPropagation(); state.naming = kind; draw() } }, icon('plus'), el('span', {}, label))
@@ -599,7 +691,7 @@ const TicketBubble = (host, on) => {
     input.onkeydown = e => { if (e.key === 'Escape') { state.naming = ''; draw() } }
     setTimeout(() => input.focus())
 
-    return el('form', { class: 'ask', onclick: e => e.stopPropagation(), onsubmit: e => { e.preventDefault(); const name = input.value.trim().slice(0, 60); state.naming = ''; if (name) done(name); else draw() } }, input, el('button', { class: 'sc-btn solid xs' }, 'Add'))
+    return el('form', { class: 'ask', onclick: e => e.stopPropagation(), onsubmit: e => { e.preventDefault(); const name = input.value.trim().slice(0, 60); state.naming = ''; if (name) done(name); else draw() } }, input, mic(`name-${kind}`, hint), el('button', { class: 'sc-btn solid xs' }, 'Add'))
   }
   const whoOf = p => p.who ?? (/^claude\b|\((claude|agent)[^)]*\)\s*$/i.test(p.text) ? 'claude' : 'you')
   // What a ticket still needs from the reader, in words.
@@ -706,7 +798,7 @@ const TicketBubble = (host, on) => {
     input.onkeydown = e => { if (e.key === 'Escape') { state.adding = false; draw() } }
     setTimeout(() => input.focus())
 
-    return el('form', { class: 'ask', onsubmit: e => { e.preventDefault(); const title = input.value.trim(); state.adding = false; if (title) addTicket(title, project, page); else draw() } }, input, el('button', { class: 'sc-btn solid xs' }, 'Add'))
+    return el('form', { class: 'ask', onsubmit: e => { e.preventDefault(); const title = input.value.trim(); state.adding = false; if (title) addTicket(title, project, page); else draw() } }, input, mic('add-ticket', 'What needs doing'), el('button', { class: 'sc-btn solid xs' }, 'Add'))
   }
   const boardPage = (project, page) => {
     const list = inProject(project).filter(t => (page === 'Board' ? !t.page || project === ALL || !listsOf(project).some(name => same(name, t.page)) : same(t.page ?? '', page)))
@@ -891,9 +983,8 @@ const TicketBubble = (host, on) => {
     else state.made.delete(key)
     state.typed.delete(key)
     const focus = document.activeElement?.id
-    change(t, { decisions: t.decisions.map((each, at) => (at === i ? { ...each, answer } : each)) })
+    change(t, { decisions: t.decisions.map((each, at) => (at === i ? { ...each, answer } : each)) }).then(yes => yes && toast(answer ? 'Saved. Claude has it.' : 'Taken back.'))
     if (focus) document.getElementById(focus)?.focus({ preventScroll: true })
-    toast(answer ? 'Saved. Claude reads it at the end of the next turn.' : 'Taken back.')
   }
   const decisionBox = (t, one, i, over) => {
     const key = keyOf(t, one)
@@ -910,7 +1001,7 @@ const TicketBubble = (host, on) => {
       (one.options ?? []).map((name, at) => el('button', { class: 'choice', id: `${id}-${at}`, 'aria-pressed': String(one.answer === name), onclick: () => decide(t, i, one.answer === name ? '' : name) },
         icon(one.answer === name ? 'circle-check' : 'circle'), el('span', {}, name), one.pick === name && el('span', { class: 'sc-badge accent' }, 'Recommended'))),
       own && el('button', { class: 'choice', id: `${id}-mine`, 'aria-pressed': 'true', onclick: () => decide(t, i, '') }, icon('circle-check'), el('span', {}, own), el('span', { class: 'sc-badge' }, 'Your words')),
-      el('form', { class: 'own', onsubmit: e => { e.preventDefault(); const text = typed.value.trim(); if (text) decide(t, i, text) } }, typed, send))
+      el('form', { class: 'own', onsubmit: e => { e.preventDefault(); const text = typed.value.trim(); if (text) decide(t, i, text) } }, typed, mic(`${id}-own`, one.ask), send))
   }
   const decisionsPage = project => {
     const rows = inProject(project).filter(t => t.state !== 'done').flatMap(t => (t.decisions ?? []).map((one, i) => ({ t, one, i, key: keyOf(t, one) }))).filter(({ one, key }) => !one.answer || state.made.has(key))
@@ -1039,7 +1130,7 @@ const TicketBubble = (host, on) => {
     if (waiting) fab.append(el('span', { class: 'sc-badge', 'aria-hidden': 'true' }, String(waiting)))
     if (!state.menu) return
     const has = name => !state.filter || name.toLowerCase().includes(state.filter.toLowerCase())
-    const box = el('input', { type: 'search', placeholder: 'Find a page', 'aria-label': 'Find a page', value: state.filter })
+    const box = el('input', { id: 'find-page', type: 'search', placeholder: 'Find a page', 'aria-label': 'Find a page', value: state.filter })
     box.oninput = () => {
       state.filter = box.value
       drawMenu()
@@ -1053,7 +1144,7 @@ const TicketBubble = (host, on) => {
       el('div', { class: 'scroll' },
         el('div', { class: 'only-narrow' }, el('div', { class: 'label' }, 'Projects'), projects().map(projectButton), newProject(), sheets()),
         el('div', { class: 'label' }, project === ALL ? 'Board' : `Board of ${project}`),
-        diagrams.length > 6 && el('label', { class: 'sc-field' }, icon('search'), box),
+        diagrams.length > 6 && el('div', { class: 'finder' }, el('label', { class: 'sc-field' }, icon('search'), box), mic('find-page', 'Find a page')),
         has('Board') && row('Board', 'layout-kanban'),
         has('Timeline') && row('Timeline', 'timeline'),
         has('Decisions') && row('Decisions', 'help-circle'),
@@ -1107,7 +1198,7 @@ const TicketBubble = (host, on) => {
       t.decisions?.length > 0 && part(`Decisions, ${t.decisions.filter(one => one.answer).length} of ${t.decisions.length} made`, t.decisions.map((one, i) => decisionBox(t, one, i))),
       stepsOf('you', 'What you do'),
       t.you && t.state !== 'done' && el('div', { class: 'input' }, el('b', {}, icon('user-exclamation'), needs(t) ? `Waiting on you: ${needs(t)}` : 'Waiting on you'), reply,
-        el('button', { class: 'sc-btn solid xs', onclick: () => { const text = reply.value.trim(); if (!text) return toast('Write something first.'); change(t, { reply: text }); toast('Saved. Claude reads it at the end of the next turn.') } }, 'Send to Claude', icon('arrow-up-right')),
+        el('span', { class: 'pair' }, mic(`reply-${t.id}`, t.title), el('button', { class: 'sc-btn solid xs', onclick: () => { quiet(); const text = reply.value.trim(); if (!text) return toast('Write something first.'); change(t, { reply: text }).then(yes => yes && toast('Saved. Claude has it.')) } }, 'Send to Claude', icon('arrow-up-right'))),
         t.reply && el('div', { class: 'replied' }, 'Sent. Claude will see it.')),
       stepsOf('claude', 'What Claude does'),
       t.note && part('Where it stands', el('p', { class: 'say' }, t.note)),
@@ -1154,7 +1245,7 @@ const TicketBubble = (host, on) => {
   // Nothing is redrawn under somebody's typing: it waits until the box is left.
   let waiting = false
   const refresh = () => {
-    if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) && document.activeElement.value) return void (waiting = true)
+    if (ear || (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) && document.activeElement.value)) return void (waiting = true)
     waiting = false
     draw()
   }
@@ -1192,9 +1283,11 @@ const TicketBubble = (host, on) => {
     const fill = (map, snap) => {
       map.clear()
       for (const one of snap.docs) map.set(one.id, one.data())
+      if (map === tickets) putBack()
       heard()
     }
     db.collection('tickets').onSnapshot(snap => fill(tickets, snap), trouble)
+    for (const path of unsaved.keys()) void sendIt(path)
     db.collection('drawings').onSnapshot(snap => fill(drawings, snap), trouble)
     db.doc('planner/plan').onSnapshot(snap => {
       if (snap.exists) plan = { projects: [], lists: [], ...snap.data() }
@@ -1206,4 +1299,5 @@ const TicketBubble = (host, on) => {
     }, () => undefined)
   }
   begin()
+  void listen()
 }

@@ -183,7 +183,7 @@ const putPage = async ($: EngineInterface, synced: Synced | undefined): Promise<
   const base = synced ? field(await ask($, 'get_artifact', { slug: synced.slug }), 'version') : ''
   const made = await ask($, 'publish_version', { title: `Scaffolding Blueprint: ${projectOf(await $.session.root())}`, content: page, ...(synced ? { slug: synced.slug, base_version: base } : { icon: 'plan' }) })
   const slug = field(made, 'slug') || synced?.slug || ''
-  await ask($, 'declare_capabilities', { slug, base_version: field(made, 'version'), capabilities: { db: {}, downloads: true } })
+  await ask($, 'declare_capabilities', { slug, base_version: field(made, 'version'), capabilities: { db: {}, downloads: {}, dictation: {} } })
 
   return { slug, url: field(made, 'url') || synced?.url || '', page: hashOf(page), by, sent: synced?.sent ?? {} }
 }
