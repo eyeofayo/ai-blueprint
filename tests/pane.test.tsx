@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { hashOf, isOlder } from '../hooks/artifact.mjs'
+import { allRuns } from '../hooks/runs.mjs'
 
 const DRAW = 'mcp__visualize__show_widget'
 // What stands beneath the mod: a home, a project, and a folder of files kept in memory.
@@ -163,4 +164,30 @@ test('the page it sends holds its whole code', async ($, on) => {
   for (let turn = 0; turn < 900; turn += 1) await Promise.resolve()
   expect(pages.length > 0).toBe(true)
   expect(pages[0].includes('PAGE-CODE')).toBe(true)
+})
+
+test('an agent and a background program are timed from start to end, for the ticket being built', async ($, on) => {
+  on('tool.call', { tool: 'Bash' }, () => ({ result: { backgroundTaskId: 'b1' } }) as never)
+  const files = beneath(on)
+  const settle = async () => { for (let turn = 0; turn < 400; turn += 1) await Promise.resolve() }
+  const kept = () => JSON.parse(files.get(`${at}/runs/chat-1.json`) ?? '[]')
+  on('agent.spawn', () => ({ model: 'claude-sonnet', agentId: 'a1' }))
+  on('turn.complete', () => ({ text: '' }) as never)
+  on('classic.Stop', () => ({}) as never)
+  await $.tool.call({ tool: 'mcp__scaffolding-blueprint__tickets', changes: [{ add: { title: 'Bake', state: 'building' } }] } as never)
+  await $.agent.spawn({ prompt: 'Look for ovens', description: 'Find an oven' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'secret words', description: 'Run the tests', run_in_background: true } as never)
+  await settle()
+  expect(kept().map((one: { id: string; name: string; state: string; ticket: number }) => [one.id, one.name, one.state, one.ticket])).toEqual([['a1', 'Find an oven', 'running', 1], ['b1', 'Run the tests', 'running', 1]])
+  expect(files.get(`${at}/runs/chat-1.json`)).not.toContain('secret words')
+  await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: '', durationMs: 1, isAborted: false, turnId: 't' } as never)
+  await $.classic.Stop({ background_tasks: [] } as never)
+  await settle()
+  expect(kept().map((one: { state: string; to: number; from: number }) => [one.state, one.to >= one.from])).toEqual([['done', true], ['done', true]])
+})
+
+test('a run a closed chat never ended is not shown as running for ever', async () => {
+  const run = { id: 'a', kind: 'agent' as const, name: 'Look', state: 'running' as const, from: 1 }
+  expect(allRuns([[run]], 60_000)[0]?.state).toBe('running')
+  expect(allRuns([[run]], 13 * 3600_000)[0]?.state).toBe('stopped')
 })

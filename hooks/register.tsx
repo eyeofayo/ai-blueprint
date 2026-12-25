@@ -1,13 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, McpToolResult, Register } from 'claude-code'
 
-import type { Board, Drawing, Edits, Points, Ticket, Word } from '../types'
+import type { Board, Drawing, Edits, Points, Run, Ticket, Word } from '../types'
 import { SOLID, artifactPage, docsOf, drawingDoc, hashOf, isOlder, listedDocs, places, takeBack, writesFor } from './artifact.mjs'
 import type { Doc, Listed } from './artifact.d.mts'
 import { boardText, changeBoard, readBoard } from './board.mjs'
 import { drawingPage, nameOf, readEdits, shownOf, withEdits } from './page.mjs'
 import { changePoint, pointsText, readPoints } from './points.mjs'
 import { changePlan, contents, placeOf, readPlan } from './plan.mjs'
+import { allRuns, cleanRuns, readRuns } from './runs.mjs'
 
 const DRAW = 'mcp__visualize__show_widget'
 /** From how many thousand tokens the drawings of a chat are worth taking out of it. */
@@ -101,19 +102,75 @@ const onPoints = async ($: EngineInterface, changes: Record<string, unknown>[]) 
   const done = changes.map(change => changePoint(points, change))
   if (!done.some(Boolean)) return done
   await $.fs.write(`${folder}/points.json`, JSON.stringify(points, null, 1))
+  sendOne($, 'planner/points', async () => ({ points: await loadPoints($, folder) }))
+
+  return done
+}
+
+const sendOne = ($: EngineInterface, path: string, read: () => Promise<Record<string, unknown>>) => {
   syncing = syncing.catch(() => undefined).then(async () => {
+    const folder = await folderOf($)
     const synced = await loadSynced($, folder)
     if (!synced) return undefined
-    const data = { points: await loadPoints($, folder) }
-    const wrote = JSON.parse(await ask($, 'db_write', { slug: synced.slug, ops: [{ op: 'set', path: 'planner/points', data }] })) as { results: { version?: number }[] }
-    synced.sent['planner/points'] = [hashOf(data), wrote.results[0]?.version ?? 0]
+    const data = await read()
+    const wrote = JSON.parse(await ask($, 'db_write', { slug: synced.slug, ops: [{ op: 'set', path, data }] })) as { results: { version?: number }[] }
+    synced.sent[path] = [hashOf(data), wrote.results[0]?.version ?? 0]
     await $.fs.write(`${folder}/artifact.json`, JSON.stringify(synced))
 
     return synced
   })
   void syncing.catch(() => undefined)
+}
 
-  return done
+// What this chat runs, for the Builds page: its agents, and its programs once they take more than a moment.
+const MOMENT = 10_000
+let runs: Run[] | undefined
+let keeping: Promise<unknown> = Promise.resolve()
+let sending = false
+let working = 0
+let turnFrom = 0
+const loadRuns = async ($: EngineInterface, folder: string) => {
+  const files = (await $.fs.list(`${folder}/runs`).catch(() => [])).filter(one => one.name.endsWith('.json')).sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, 20)
+
+  return allRuns(await Promise.all(files.map(async one => readRuns(await $.fs.read(`${folder}/runs/${one.name}`).catch(() => '')))))
+}
+const keepRuns = ($: EngineInterface, change: (now: Run[]) => Run[]) =>
+  (keeping = keeping.then(async () => {
+    const folder = await folderOf($)
+    const file = `${folder}/runs/${(await $.session.id()).replace(/[^A-Za-z0-9-]+/g, '-')}.json`
+    runs ??= readRuns(await $.fs.read(file).catch(() => ''))
+    const next = cleanRuns(change(runs))
+    if (JSON.stringify(next) === JSON.stringify(runs)) return
+    runs = next
+    await $.fs.write(file, JSON.stringify(runs, null, 1))
+    if (sending) return
+    sending = true
+    void $.clock.sleep(4000).catch(() => undefined).then(() => {
+      sending = false
+      sendOne($, 'planner/runs', async () => ({ runs: await loadRuns($, folder) }))
+    })
+  }).catch(() => undefined))
+const started = ($: EngineInterface, one: Omit<Run, 'state'>) => keepRuns($, now => [...now.filter(each => each.id !== one.id), { ...one, state: 'running', ...(working && { ticket: working }) }])
+const ended = ($: EngineInterface, which: (one: Run) => boolean, state: Run['state'], turn = 0) => keepRuns($, now => now.map(one => (one.state === 'running' && which(one) ? { ...one, state, to: turn > one.from ? turn : Date.now() } : one)))
+const timed = async <Ran,>($: EngineInterface, e: { description?: unknown; run_in_background?: unknown }, run: () => Promise<Ran>) => {
+  const from = Date.now()
+  const id = `program-${from}-${Math.floor(Math.random() * 1e6)}`
+  const one = { id, kind: 'program' as const, name: String(e.description ?? ''), from }
+  let over = false
+  void $.clock.sleep(MOMENT).then(() => over || e.run_in_background === true ? undefined : started($, one)).catch(() => undefined)
+  const ran = await run().catch(error => {
+    over = true
+    void ended($, each => each.id === id, 'failed')
+    throw error
+  })
+  over = true
+  const said = ran as { isError?: boolean; deny?: string; result?: { backgroundTaskId?: string } }
+  // One that goes on by itself is known by its own name from here.
+  const task = said.result?.backgroundTaskId
+  if (task) void keepRuns($, now => now.filter(each => each.id !== id)).then(() => started($, { ...one, id: task }))
+  else void ended($, each => each.id === id, said.deny !== undefined || said.isError ? 'failed' : 'done')
+
+  return ran
 }
 
 const keep = async ($: EngineInterface, title: string, code: string) => {
@@ -218,7 +275,7 @@ const syncNow = async ($: EngineInterface, create: boolean) => {
     const id = String(one.data['delete'] ?? '')
     if (/^\d+~[\p{L}\p{N}_]+$/u.test(id) && (await $.fs.exists(`${folder}/items/${id}.html`).catch(() => false))) await $.fs.rename(`${folder}/items/${id}.html`, `${folder}/deleted/${id}.html`).catch(() => undefined)
   }
-  const [list, board, plan, points] = await Promise.all([listed($, folder, 'items'), loadBoard($, folder), loadPlan($, folder), loadPoints($, folder)])
+  const [list, board, plan, points, running] = await Promise.all([listed($, folder, 'items'), loadBoard($, folder), loadPlan($, folder), loadPoints($, folder), loadRuns($, folder)])
   if (takeBack(board, plan, remote)) {
     await $.fs.write(`${folder}/board.json`, JSON.stringify(board, null, 1))
     await $.fs.write(`${folder}/plan.json`, JSON.stringify(plan, null, 1))
@@ -230,7 +287,7 @@ const syncNow = async ($: EngineInterface, create: boolean) => {
     if (doc) drawings.push({ ...doc, stamp: `${madeAt(one.id)}-${hashOf(doc['edits'])}` })
   }
   const gone = remote.filter(one => one.renumbered).map(one => `tickets/${one.id}`)
-  for (const batch of writesFor(docsOf(plan, board, drawings, points), synced.sent, gone)) {
+  for (const batch of writesFor(docsOf(plan, board, drawings, points, running), synced.sent, gone)) {
     try {
       const results = (JSON.parse(await ask($, 'db_write', { slug: synced.slug, ops: batch.map(({ hash, ...op }) => op) })) as { results: { version?: number }[] }).results
       batch.forEach((one, at) => {
@@ -463,6 +520,8 @@ export const register: Register = (on, options) => {
       inputSchema: { type: 'object', properties: { changes: { type: 'array', items: { type: 'object' } } } },
     })
     void refresh($).catch(() => undefined)
+    // Nothing of an earlier sitting of this chat is still running.
+    if (!runs) void ended($, () => true, 'stopped')
 
     return next(e)
   })
@@ -506,12 +565,15 @@ export const register: Register = (on, options) => {
       for (const raw of Array.isArray(asked.changes) ? asked.changes.slice(0, 100) : []) {
         const change = withIds(raw['add'] && typeof raw['add'] === 'object' ? { ...raw, add: withIds(raw['add'] as Record<string, unknown>) } : raw)
         const { ticket } = await onBoard($, change)
+        if (ticket && ['building', 'testing'].includes(String((change['add'] as { state?: string } | undefined)?.state ?? change['state'] ?? ''))) working = ticket.id
+        else if (ticket?.id === working && !['building', 'testing'].includes(ticket.state)) working = 0
         const name = change['set'] ?? change['drop'] ?? 'a ticket with no title'
         lines.push(ticket ? `#${ticket.id} ${ticket.title}: ${change['drop'] === undefined ? ticket.state : 'deleted'}` : `No ticket is "${String(name)}".`)
       }
 
       return { result: lines.length ? lines.join('\n') : boardText((await refresh($)).board) } as never
     }
+    if ((tool === 'Bash' || tool === 'PowerShell') && !(e as { agentId?: string }).agentId) return timed($, e as never, () => next(e))
     const ran = await next(e)
     if (tool !== DRAW || 'deny' in ran) return ran
     if (typeof asked.widget_code === 'string') void keep($, typeof asked.title === 'string' ? asked.title : 'drawing', asked.widget_code).catch(() => undefined)
@@ -521,7 +583,33 @@ export const register: Register = (on, options) => {
 
   // Ticks made in the planner come back at the end of each turn.
   on('turn.complete', async ($, e, next) => {
+    const agent = e.agentId
+    if (agent) void ended($, one => one.id === agent, e.reason === 'answer' ? 'done' : e.reason === 'aborted' ? 'stopped' : 'failed')
     if (Date.now() - lastSync > 15000) void sync($)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('agent.spawn', async ($, e, next) => {
+    const ran = await next(e)
+    if (ran.agentId) void started($, { id: ran.agentId, kind: 'agent', name: e.description ?? '', from: Date.now(), model: ran.model })
+
+    return ran
+  }).catch(($, e, next) => next(e))
+  // A program in the background wakes the chat when it ends, so it ended as that turn began.
+  on('turn.start', async ($, e, next) => {
+    if (!(e as { agentId?: string }).agentId) turnFrom = Date.now()
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+  on('classic.Stop', async ($, e, next) => {
+    const going = (e as { background_tasks?: { id: string }[] }).background_tasks
+    if (going) void ended($, one => one.kind === 'program' && !going.some(task => task.id === one.id), 'done', turnFrom)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+  on('session.end', async ($, e, next) => {
+    await ended($, () => true, 'stopped')
 
     return next(e)
   }).catch(($, e, next) => next(e))
