@@ -917,7 +917,7 @@ const TicketBubble = (host, on) => {
   const dress = () => {
     lay()
     document.querySelectorAll('[data-sheet]').forEach(n => n.setAttribute('aria-pressed', String(isDark() === (n.dataset.sheet === 'dark'))))
-    frame?.contentWindow?.postMessage({ theme: isDark() ? 'dark' : 'light' }, '*')
+    for (const one of [frame, ...picsNow()]) one?.contentWindow?.postMessage({ theme: isDark() ? 'dark' : 'light' }, '*')
   }
   // A diagram that carries its data opens in solid lines, unless the screen is narrow or it has too many parts to read so;
   // Flat shows it as it was drawn in the chat, and what is pressed holds for the next diagram.
@@ -936,7 +936,38 @@ const TicketBubble = (host, on) => {
 
     return made
   }
+  // The diagram of a decision, shown flat beside its choices. A choice pressed in it is pressed in the box; one the box does not have is added as a message.
+  const picsNow = () => [...main.querySelectorAll('iframe.pic')]
+  const tall = new Map()
+  const heldBy = t => diagramsFor(t).filter(d => holds(d, t)).sort((a, b) => b.versions[0].made - a.versions[0].made)
+  const picFor = d => {
+    const one = d.versions[0]
+    const mark = `${one.id}@${one.stamp}`
+    const made = el('iframe', { class: 'frame pic', sandbox: 'allow-scripts', loading: 'lazy', title: d.page, 'data-mark': mark, onload: () => { dress(); made.contentWindow?.postMessage({ points: valuesNow() }, '*') } })
+    made.style.height = `${tall.get(mark) ?? 320}px`
+    made.srcdoc = pageOf(one)
+
+    return made
+  }
+  const fromPic = (pic, { height, say }) => {
+    if (height) {
+      const high = Math.min(20000, Math.max(80, Number(height) || 0))
+      tall.set(pic.dataset.mark, high)
+      pic.style.height = `${high}px`
+    }
+    if (typeof say !== 'string') return
+    const one = [...drawings.values()].find(each => `${each.id}@${each.stamp}` === pic.dataset.mark)
+    const asked = one && askedIn(one.code, one.page).find(each => each.says?.includes(say))
+    const name = asked ? asked.options[asked.says.indexOf(say)] : ''
+    const t = allTickets().find(each => String(each.id) === pic.dataset.ticket)
+    const i = name ? (t?.decisions ?? []).findIndex(each => each.options?.includes(name)) : -1
+    if (i >= 0) decide(t, i, name, saidOf(t.decisions[i]))
+    else if (asked && t?.decisions?.length === 1) decide(t, 0, pickOf(t.decisions[0]), [...saidOf(t.decisions[0]), say.slice(0, 1000)])
+    else navigator.clipboard.writeText(say.slice(0, 2000)).then(() => toast('Copied. Paste it in the chat.'), () => toast(say.slice(0, 200)))
+  }
   addEventListener('message', event => {
+    const pic = picsNow().find(one => one.contentWindow === event.source)
+    if (pic) return fromPic(pic, event.data ?? {})
     if (!frame || event.source !== frame.contentWindow) return
     const { height, say, solid, why, many } = event.data ?? {}
     if (solid) {
@@ -953,7 +984,9 @@ const TicketBubble = (host, on) => {
     const from = shown && askedIn(shown.code, d.page).find(one => one.says?.includes(say))
     const name = from ? from.options[from.says.indexOf(say)] : ''
     const mine = name && askedUnder(shown, d).find(each => each.one.options?.includes(name))
+    const only = from && !mine && askedUnder(shown, d)
     if (mine) decide(mine.t, mine.i, name, saidOf(mine.one))
+    else if (only?.length === 1) decide(only[0].t, only[0].i, pickOf(only[0].one), [...saidOf(only[0].one), say.slice(0, 1000)])
     else if (typeof say === 'string') navigator.clipboard.writeText(say.slice(0, 2000)).then(() => toast('Copied. Paste it in the chat.'), () => toast(say.slice(0, 200)))
   })
   new MutationObserver(dress).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
@@ -1124,6 +1157,19 @@ const TicketBubble = (host, on) => {
     const left = rows.filter(({ one }) => !one.answer).length
     const groups = [...new Set(rows.map(({ t }) => t.group || 'No project'))].sort((a, b) => projects().indexOf(a) - projects().indexOf(b))
     const said = rows.filter(({ one, key }) => one.answer && state.made.has(key))
+    const boxOf = ({ t, one, i }) => decisionBox(t, one, i, [el('button', { class: 'onticket', onclick: () => openPeek(t) }, `#${t.id} ${t.title}`, icon('chevron-right')), diagramsFor(t).slice(0, 2).map(d => el('button', { class: 'onticket', onclick: () => go(d.project, d.page) }, icon('chart-dots-3'), d.page))])
+    // One diagram is shown once on the page, beside every decision of the first ticket it belongs to.
+    const drawn = new Set()
+    const boxesOf = list => [...new Set(list.map(({ t }) => t))].map(t => {
+      const boxes = list.filter(each => each.t === t).map(boxOf)
+      const d = heldBy(t).find(each => !drawn.has(each.versions[0].id))
+      if (!d) return boxes
+      drawn.add(d.versions[0].id)
+      const pic = picFor(d)
+      pic.dataset.ticket = t.id
+
+      return el('div', { class: 'withpic' }, pic, el('div', { class: 'beside' }, boxes))
+    })
 
     return [
       el('div', { class: 'drawhead' }, views(project, 'Decisions'), el('span', { class: 'sc-badge' }, icon('help-circle'), `${left} to decide`), said.length > 0 && el('span', { class: 'sc-badge success' }, icon('circle-check'), `${said.length} decided now`),
@@ -1131,7 +1177,7 @@ const TicketBubble = (host, on) => {
         old > 0 && el('button', { class: 'sc-btn xs', 'aria-pressed': String(!!state.answered), onclick: () => { state.answered = !state.answered; draw() } }, icon('history'), `Answered ${old}`)),
       !rows.length && el('p', { class: 'empty' }, 'Nothing to decide.'),
       groups.map(name => el('section', { class: 'sect' }, project === ALL && el('h2', { class: 'grouphead' }, name),
-        el('div', { class: 'decides' }, rows.filter(({ t }) => (t.group || 'No project') === name).map(({ t, one, i }) => decisionBox(t, one, i, [el('button', { class: 'onticket', onclick: () => openPeek(t) }, `#${t.id} ${t.title}`, icon('chevron-right')), diagramsFor(t).slice(0, 2).map(d => el('button', { class: 'onticket', onclick: () => go(d.project, d.page) }, icon('chart-dots-3'), d.page))])))))]
+        el('div', { class: 'decides' }, boxesOf(rows.filter(({ t }) => (t.group || 'No project') === name)))))]
   }
 
   // When each request came in, when it was worked on and when it was finished, from the times its ticket keeps.
@@ -1203,6 +1249,7 @@ const TicketBubble = (host, on) => {
     const crumb = crumbOf(project, page)
     const title = page === 'Board' ? (project === ALL ? 'Every project' : project) : page
     const d = diagramsOf(project).find(one => same(one.page, page))
+    if (page !== 'Decisions') delete main.dataset.at
     if (d) {
       const key = `${slug(project)}--${slug(page)}`
       if (isNew(project, d)) { marks[key] = d.versions[0].made; remember() }
@@ -1223,7 +1270,21 @@ const TicketBubble = (host, on) => {
     if (page === 'Bubble' && ball?.stage.isConnected) return ball.update(bubbleOf())
     ball?.destroy()
     ball = undefined
-    put(main, crumb, el('h1', {}, title), page === 'Bubble' ? bubble() : page === 'Decisions' ? decisionsPage(project) : page === 'Live values' ? pointsPage() : page === 'Timeline' ? timelinePage(project) : boardPage(project, page), credit())
+    if (page === 'Decisions') {
+      const next = decisionsPage(project).flat(9).filter(Boolean)
+      const fresh = el('div', {}, next)
+      const [was, will] = [main, fresh].map(n => [...n.querySelectorAll('.decide, iframe.pic')])
+      const same = main.dataset.at === location.hash && was.length > 0 && was.length === will.length && was.every((n, i) => (n.dataset.mark ?? n.getAttribute('aria-label')) === (will[i].dataset.mark ?? will[i].getAttribute('aria-label')))
+      main.dataset.at = location.hash
+      // The same questions as before: only the boxes change, so the diagrams beside them are not loaded again.
+      if (same) {
+        main.querySelector('.crumb').replaceWith(crumb)
+        main.querySelector('.drawhead').replaceWith(fresh.querySelector('.drawhead'))
+        return was.forEach((n, i) => n.matches('.decide') && n.replaceWith(will[i]))
+      }
+      return put(main, crumb, el('h1', {}, title), next, credit())
+    }
+    put(main, crumb, el('h1', {}, title), page === 'Bubble' ? bubble() : page === 'Live values' ? pointsPage() : page === 'Timeline' ? timelinePage(project) : boardPage(project, page), credit())
     ball?.update(bubbleOf())
   }
   const drawRight = () => {
