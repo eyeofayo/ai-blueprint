@@ -1,7 +1,7 @@
 {
   "name": "scaffolding-blueprint",
-  "version": "0.20.0",
-  "description": "Scaffolding Blueprint, beside your chat: projects, plans, tickets and every diagram as a page of its own, kept as you talk",
+  "version": "0.21.0",
+  "description": "Scaffolding Blueprint, beside your chat: projects, plans, tickets and every diagram as a page of its own, kept as you talk. With the skill that has Claude explain in cards, flows and charts",
   "types": "./types/index.d.ts",
   "author": {
     "name": "eyeofayo",

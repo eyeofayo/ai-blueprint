@@ -1,5 +1,5 @@
 {
   "name": "scaffolding-blueprint",
   "owner": { "name": "eyeofayo" },
-  "plugins": [{ "name": "scaffolding-blueprint", "source": "./", "description": "A planner beside your chat: projects, a board of tickets and every diagram as a page, kept as you talk" }]
+  "plugins": [{ "name": "scaffolding-blueprint", "source": "./", "description": "A planner beside your chat: projects, a board of tickets and every diagram as a page, kept as you talk, with the skill that has Claude explain in cards, flows and charts" }]
 }

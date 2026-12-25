@@ -23,6 +23,12 @@ There is no second Claude at work: the mod saves the pages as they are drawn and
 
 Ask to change a diagram by voice or text: "change Payment to Billing in the order flow", "delete the last drawing".
 
+## The skill that draws
+
+Scaffolding Components comes with the mod: one install gives you both. It has Claude explain with decision cards, flows, trees, charts, timelines, boards and tables instead of walls of text, and a drawing that asks you something carries its own answer box, in the chat and on its page. It is in `skills/scaffolding-components`, eighteen recipes in `recipes.md`.
+
+To have it used in every chat, add a line to `~/.claude/CLAUDE.md` such as "Always explain with the Scaffolding Components skill's visuals." To use the skill without the mod, copy that folder into `~/.claude/skills`.
+
 ## Install
 
 At the prompt of a terminal session:
@@ -51,7 +57,7 @@ It needs Node.js 18 or newer. Asking Claude to change the words of a diagram als
 
 ## Made with Scaffolding
 
-Scaffolding Blueprint is drawn with Scaffolding Components, the skill that has Claude explain with cards, flows, charts and boards instead of walls of text, and it wears one theme, Blueprint, by day and by night, from [Scaffolding](https://scaffolding.one), the app template by Eccco. The other themes are there. Use the two together: the skill draws in the chat, Scaffolding Blueprint keeps what it drew.
+Scaffolding Blueprint is drawn with Scaffolding Components, the skill that comes with it, and it wears one theme, Blueprint, by day and by night, from [Scaffolding](https://scaffolding.one), the app template by Eccco. The other themes are there. The skill draws in the chat, Scaffolding Blueprint keeps what it drew.
 
 The solid drawings are made with Solidline (`live/window/solid/`, the same files as the skill), on its own small engine. A solid diagram has the full viewer's controls in a quiet row of icon buttons: set views (3/4, front, back, left, right, top, bottom), take apart, and behind the More button a slow turn, inside lines (edges hidden behind or inside parts, dashed), and a cut through X, Y or Z with a slider and Flip, its cut faces tinted and hatched.
 
