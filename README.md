@@ -8,9 +8,11 @@ It opens by itself in the Claude desktop app, in the side panel beside your chat
 
 - **Projects** run down the left. Each has a board of six stages: Design, Ready, Building, Testing, Waiting and Done. Drag a card to move it.
 - **Timeline** is the same tickets over time: when each was asked for, when it was being built and tested, and when it was done. Today, the last 7 days, or everything.
-- **Decisions** gathers every decision waiting on you, from every ticket, on one page: press a choice, add as many messages as you like, and delete one or all of them.
+- **Decisions** gathers every decision waiting on you, from every ticket, on one page: press a choice, add as many messages as you like, and delete any of them.
+- **A diagram that asks you something can be answered on its page**: its choices and a box for your own words stand under the drawing, and the answer is kept on its ticket. One with no ticket gets one with your first answer.
 - **Bubble** is everything in 3D: a glass ball for each project with its tickets inside. Turn it, zoom in, drag tickets about, and press one to fly inside it, where its details and decisions open.
 - **Every ticket says what it needs**: what you asked for, what Claude recommends, each decision with its choices as buttons, your steps and Claude’s. A card that needs you carries a red badge with how much is left to decide and to do. What you press or write there, Claude reads at the end of the next turn.
+- **Everything is linked.** A ticket opens on the board, the timeline, the decisions or in the bubble, and lists its diagrams and the tickets it goes with; a diagram lists its tickets and their other diagrams; a ticket’s number in a text opens it.
 - **Everything Claude draws is a page**, listed in the round button at the bottom left: diagrams under one heading, cards and tables to read under another. Drawn again, it replaces the page and the earlier version stays behind it.
 - **Diagrams in solid lines.** A flow, tree, stack of layers, bar chart or timeline opens on its page as a line drawing you can turn, move and zoom; press a part to read about it, or press Flat for the drawing as it was in the chat. It is drawn only on that page and only moves when you move it, so it stays light.
 - **What's on the page** runs down the right: how many cards sit in each stage, what waits on you, the newest diagrams.

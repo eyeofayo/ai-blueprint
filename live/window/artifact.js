@@ -112,8 +112,11 @@ const TicketBubble = (host, on) => {
   const next = () => { raf = requestAnimationFrame(now => { host.classList.remove('flat'); frame(now) }); late = setTimeout(land, 300) }
   const wake = () => { if (!raf && !dead) { ran = 0; next() } }
   const glide = (to, how = 5) => { Object.assign(goal, to); pace = quiet.matches ? 1000 : how; wake() }
+  // One project's ball fills the view when it was asked for by name, until All of it is pressed.
+  let aim = ''
   const home = (now = false) => {
-    const to = framed(globes, FRONT)
+    const one = globes.filter(each => aim && each.name.toLowerCase() === aim)
+    const to = framed(one.length ? one : globes, FRONT)
     if (now) Object.assign(cam, to, quiet.matches ? {} : { D: to.D * 1.7 })
     glide(to)
   }
@@ -476,7 +479,9 @@ const TicketBubble = (host, on) => {
   document.fonts?.ready.then(wake)
 
   return {
-    update, enter, home: () => home(), zoom, turn,
+    update, enter, home: () => { aim = ''; home() }, zoom, turn,
+    /** Flies to one project's ball. */
+    visit: name => { aim = name.toLowerCase(); home() },
     /** Whether the view has arrived inside a ball. */
     inside: () => ready,
     /** Where a ticket's ball is now, for a check. */
@@ -548,6 +553,31 @@ const TicketBubble = (host, on) => {
   const isDiagram = d => SOLID.test(d.versions[0].code) || /<marker[\s>]|marker-end/.test(d.versions[0].code)
   const listsOf = p => (plan.lists ?? []).filter(one => same(one.project, p)).map(one => one.name)
 
+  // What belongs together: a ticket with the diagrams and tickets it is tied to, names, or is named by. A small number in a
+  // diagram is more often a step than a ticket, so those count only when the ticket itself is tied to it.
+  const named = text => [...String(text).matchAll(/#(\d{1,6})\b/g)].map(one => Number(one[1]))
+  const inDrawing = new Map()
+  const namedIn = one => {
+    const mark = `${one.id}@${one.stamp}`
+    if (!inDrawing.has(mark)) inDrawing.set(mark, new Set([...named(one.code.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')).filter(n => n > 9), ...[...one.code.matchAll(/ticket\.(\d+)\./g)].map(each => Number(each[1]))]))
+
+    return inDrawing.get(mark)
+  }
+  const wordsIn = t => [t.title, t.asked, t.advice, t.note, ...(t.points ?? []).map(p => p.text), ...(t.decisions ?? []).flatMap(one => [one.ask, one.why])].filter(Boolean).join('\n')
+  const holds = (d, t) => d.versions.some(one => (t.drawings ?? []).includes(one.id))
+  const goesWith = (d, t, text = wordsIn(t).toLowerCase()) => holds(d, t) || namedIn(d.versions[0]).has(t.id) || (d.page.length > 11 && text.includes(d.page.toLowerCase()))
+  const diagramsFor = t => {
+    const text = wordsIn(t).toLowerCase()
+
+    return projects().flatMap(p => diagramsOf(p).map(d => ({ ...d, project: p }))).filter(d => goesWith(d, t, text)).sort((a, b) => holds(b, t) - holds(a, t))
+  }
+  const ticketsFor = d => allTickets().filter(t => goesWith(d, t))
+  const ticketsNear = t => {
+    const mine = new Set(named(wordsIn(t)))
+
+    return allTickets().filter(one => one.id !== t.id && (mine.has(one.id) || named(wordsIn(one)).includes(t.id) || (one.drawings ?? []).some(id => t.drawings?.includes(id))))
+  }
+
   // Where the reader is: a plain #project or #project--page.
   const here = () => {
     const [first, second = ''] = location.hash.slice(1).split('--')
@@ -561,6 +591,36 @@ const TicketBubble = (host, on) => {
     state.filter = ''
     location.hash = page === 'Board' ? slug(project) : `${slug(project)}--${slug(page)}`
   }
+  // From anywhere to one ticket on another page: it is brought into view there and lights up once; in the bubble it opens.
+  const show = (t, page) => {
+    const was = location.hash
+    state.peek = null
+    state.look = { id: t.id, page }
+    drawPeek()
+    go(page === 'Bubble' ? ALL : t.group || ALL, page === 'Board' && listsOf(t.group).some(name => same(name, t.page)) ? t.page : page)
+    if (location.hash === was) arrive()
+  }
+  const arrive = () => {
+    const look = state.look
+    state.look = null
+    const t = look && allTickets().find(one => one.id === look.id)
+    if (!t) return
+    if (look.page === 'Bubble') return openPeek(t)
+    state.stage = t.state
+    if (look.page === 'Board' && t.state === 'done') state.doneAll = true
+    if (look.page === 'Timeline') Object.assign(state, { span: 'all', rowsAll: true })
+    if (look.page === 'Decisions' && !toDecide(t).length) state.answered = true
+    draw()
+    const spot = main.querySelector(`[data-ticket="${t.id}"]`)
+    spot?.scrollIntoView({ block: 'center' })
+    spot?.classList.add('here')
+  }
+  // A ticket's number in a text opens that ticket.
+  const linked = (text, self) => String(text).split(/(#\d{1,6}\b)/).map(part => {
+    const t = /^#\d+$/.test(part) && Number(part.slice(1)) !== self && allTickets().find(one => one.id === Number(part.slice(1)))
+
+    return t ? el('button', { class: 'tref', title: t.title, onclick: () => openPeek(t) }, part) : part
+  })
 
   // A page that changed since it was last opened carries a dot; what was seen is this browser's own business.
   const marks = (() => { try { return JSON.parse(localStorage.getItem('seen')) ?? {} } catch { return {} } })()
@@ -630,13 +690,14 @@ const TicketBubble = (host, on) => {
 
     return write(`tickets/${one.id}`, next)
   }
-  const addTicket = (title, project, page) => {
+  const addTicket = (title, project, page, more = {}) => {
     // Numbers given here start far from the ones given on the computer, so two made at once never meet.
     const id = Math.max(100000, ...[...tickets.values()].map(one => one.id)) + 1
-    const one = { id, title: title.slice(0, 120), state: 'ready', you: true, note: '', group: project === ALL ? '' : project, ...(page && page !== 'Board' && { page }), due: '', at: Date.now(), log: [[Date.now(), 'ready']], edited: Date.now() }
+    const one = { id, title: title.slice(0, 120), state: 'ready', you: true, note: '', group: project === ALL ? '' : project, ...(page && page !== 'Board' && { page }), due: '', at: Date.now(), log: [[Date.now(), 'ready']], edited: Date.now(), ...more }
     tickets.set(String(id), one)
     draw()
-    write(`tickets/${id}`, one, 'set')
+
+    return write(`tickets/${id}`, one, 'set')
   }
   const savePlan = next => {
     plan = { projects: plan.projects ?? [], lists: plan.lists ?? [], ...next, edited: Date.now() }
@@ -768,7 +829,7 @@ const TicketBubble = (host, on) => {
   }
   const cardOf = (t, project) => {
     const done = t.points?.filter(p => p.done).length ?? 0
-    const card = el('div', { class: 'sc-card card', tabindex: 0, role: 'button', 'aria-label': t.title },
+    const card = el('div', { class: 'sc-card card', 'data-ticket': t.id, tabindex: 0, role: 'button', 'aria-label': t.title },
       el('span', { class: 't' }, t.title),
       ((t.you && t.state !== 'done') || (project === ALL && t.group)) && el('span', { class: 'meta' },
         t.you && t.state !== 'done' && youBadge(e => { e.stopPropagation(); openPeek(t, true) }),
@@ -885,7 +946,15 @@ const TicketBubble = (host, on) => {
       drawMain()
     }
     if (height) frame.style.height = `${Math.min(20000, Math.max(80, Number(height) || 0))}px`
-    if (typeof say === 'string') navigator.clipboard.writeText(say.slice(0, 2000)).then(() => toast('Copied. Paste it in the chat.'), () => toast(say.slice(0, 200)))
+    // A choice pressed inside the diagram is the same choice in the box under it.
+    const { project, page } = here()
+    const d = typeof say === 'string' && diagramsOf(project).find(one => same(one.page, page))
+    const shown = d && (d.versions.find(one => one.id === state.shown) ?? d.versions[0])
+    const from = shown && askedIn(shown.code, d.page).find(one => one.says?.includes(say))
+    const name = from ? from.options[from.says.indexOf(say)] : ''
+    const mine = name && askedUnder(shown, d).find(each => each.one.options?.includes(name))
+    if (mine) decide(mine.t, mine.i, name, saidOf(mine.one))
+    else if (typeof say === 'string') navigator.clipboard.writeText(say.slice(0, 2000)).then(() => toast('Copied. Paste it in the chat.'), () => toast(say.slice(0, 200)))
   })
   new MutationObserver(dress).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', dress)
@@ -896,9 +965,11 @@ const TicketBubble = (host, on) => {
     const when = each => new Date(each.made).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
     const ids = d.versions.map(v => v.id)
     const linked = allTickets().filter(t => (t.drawings ?? []).some(id => ids.includes(id)))
+    const open = askedUnder(one, d).filter(each => !each.one.answer).length
 
     return [one, el('div', { class: 'drawhead' },
       d.versions.length > 1 ? el('select', { id: 'version', 'aria-label': 'Versions', onchange: e => { state.shown = e.target.value; draw() } }, d.versions.map((each, at) => el('option', { value: each.id, selected: each === one }, at ? when(each) : `Newest, ${when(each)}`))) : el('span', { class: 'sc-badge' }, icon('clock'), when(one)),
+      open > 0 && el('button', { class: 'sc-badge danger', onclick: () => document.getElementById('answers')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, icon('help-circle'), `${open} to decide`),
       linked.map(t => el('button', { class: 'sc-badge', onclick: () => openPeek(t) }, icon('ticket'), t.title)),
       ['on', 'off'].includes(frame?.dataset.solid) && frame.dataset.mark === `${one.id}@${one.stamp}` && el('span', { class: 'pair', role: 'group', 'aria-label': 'View' }, [['Solid', 'on'], ['Flat', 'off']].map(([name, at]) => el('button', { class: 'sc-btn xs', 'aria-pressed': String(frame.dataset.solid === at), onclick: () => view(at === 'on') }, name))),
       el('button', { class: 'sc-btn xs', onclick: () => talk(`About the diagram "${d.page}": `) }, icon('message'), 'Talk about it'),
@@ -975,7 +1046,7 @@ const TicketBubble = (host, on) => {
 
   // Every question still open, on one page. One answered on this visit stays where it is until the page is left.
   const toDecide = t => (t.decisions ?? []).filter(one => !one.answer)
-  const keyOf = (t, one) => `${t.id} ${one.ask}`
+  const keyOf = (t, one) => `${t.id ?? t.title} ${one.ask}`
   // An answer is the choice that was pressed, the messages added to it, or both.
   const pickOf = one => ((one.options ?? []).includes(one.answer) ? one.answer : '')
   const saidOf = one => one.said ?? (one.answer && !pickOf(one) ? [one.answer] : [])
@@ -986,12 +1057,14 @@ const TicketBubble = (host, on) => {
     state.made.set(key, true)
     state.typed.delete(key)
     const focus = document.activeElement?.id
-    change(t, { decisions: t.decisions.map((each, at) => (at === i ? { ...each, answer, said } : each)) }).then(yes => yes && toast(answer ? 'Saved. Claude has it.' : 'Cleared.'))
+    const decisions = t.decisions.map((each, at) => (at === i ? { ...each, answer, said } : each))
+    // A decision that only stood in a diagram gets a ticket of its own with its first answer.
+    ;(t.id ? change(t, { decisions }) : addTicket(t.title, t.group, '', { you: false, decisions, drawings: t.drawings })).then(yes => yes && toast(answer ? 'Saved. Claude has it.' : 'Cleared.'))
     if (focus) document.getElementById(focus)?.focus({ preventScroll: true })
   }
   const decisionBox = (t, one, i, over) => {
     const key = keyOf(t, one)
-    const id = `d-${t.id}-${i}`
+    const id = `d-${t.id ?? t.key}-${i}`
     const picked = pickOf(one)
     const said = saidOf(one)
     const typed = el('input', { id: `${id}-own`, type: 'text', maxlength: 1000, placeholder: one.answer ? 'Add another message' : 'Or type your own answer', 'aria-label': `Your own answer to: ${one.ask}` })
@@ -999,13 +1072,50 @@ const TicketBubble = (host, on) => {
     const send = el('button', { class: 'sc-btn xs', id: `${id}-save`, disabled: !typed.value.trim() }, 'Add')
     typed.oninput = () => { if (typed.value) state.typed.set(key, typed.value); else state.typed.delete(key); send.disabled = !typed.value.trim() }
 
-    return el('div', { class: `decide${one.answer ? ' made' : ''}`, role: 'group', 'aria-label': one.ask }, over,
+    return el('div', { class: `decide${one.answer ? ' made' : ''}`, 'data-ticket': t.id, role: 'group', 'aria-label': one.ask }, over,
       el('b', {}, one.ask),
-      one.why && el('span', { class: 'why' }, one.why),
+      one.why && el('span', { class: 'why' }, linked(one.why, t.id)),
       (one.options ?? []).map((name, at) => el('button', { class: 'choice', id: `${id}-${at}`, 'aria-pressed': String(picked === name), onclick: () => decide(t, i, picked === name ? '' : name, said) },
         icon(picked === name ? 'circle-check' : 'circle'), el('span', {}, name), one.pick === name && el('span', { class: 'sc-badge accent' }, 'Recommended'))),
       said.map((words, at) => el('div', { class: 'said' }, icon('message'), el('span', {}, words), el('button', { class: 'sc-btn danger xs', 'aria-label': `Delete the message: ${words}`, title: 'Delete this message', onclick: () => decide(t, i, picked, said.filter((_, n) => n !== at)) }, icon('x')))),
       el('form', { class: 'own', onsubmit: e => { e.preventDefault(); const text = typed.value.trim(); if (text) decide(t, i, picked, [...said, text]) } }, typed, mic(`${id}-own`, one.ask), send))
+  }
+  // The decisions a diagram asks for: the ones its code names (.sc-decide), else the buttons of a card that recommends one.
+  const words = n => (n?.textContent ?? '').replace(/[\u2190-\u21ff\u2900-\u297f]/g, '').replace(/\s+/g, ' ').trim()
+  const askedIn = (code, page) => {
+    const at = new DOMParser().parseFromString(code, 'text/html')
+    const forms = [...at.querySelectorAll('.sc-decide[data-ask]')].map(form => ({ ask: form.dataset.ask, why: form.dataset.why ?? '', options: [...form.querySelectorAll('button[aria-pressed]')].map(words).filter(Boolean), pick: form.dataset.pick }))
+    if (forms.length) return forms
+    const buttons = /recommended/i.test(at.body.textContent) ? [...at.querySelectorAll('button[onclick*="sendPrompt("]')].map(n => ({ n, name: words(n), says: n.getAttribute('onclick').match(/sendPrompt\(\s*(['"`])((?:\\.|(?!\1).)*)\1/)?.[2].replace(/\\(.)/g, '$1') ?? '' })).filter(one => one.says && !/^(talk|tell me|explain|show me|say more|why)\b/i.test(one.name)) : []
+    if (!buttons.length || buttons.length > 6) return []
+    const twice = new Set(buttons.map(one => one.name)).size < buttons.length
+    const nameOf = one => (twice ? one.says : one.name).slice(0, 120)
+
+    return [{ ask: page, why: '', options: buttons.map(nameOf), pick: buttons.filter(one => one.n.matches('.solid')).map(nameOf)[0], says: buttons.map(one => one.says) }]
+  }
+  // What is to be answered under a diagram: the decisions of the tickets it belongs to, and those only it asks for.
+  const askedUnder = (one, d) => {
+    const linked = allTickets().filter(t => (t.drawings ?? []).some(id => d.versions.some(v => v.id === id)))
+    const known = linked.flatMap(t => t.decisions ?? [])
+    const own = askedIn(one.code, d.page).filter(each => !known.some(was => was.ask === each.ask || (was.options ?? []).some(name => each.options.includes(name))))
+    const draft = { title: d.page, group: one.project, drawings: [one.id], decisions: own }
+
+    return [...linked.filter(t => t.state !== 'done').flatMap(t => (t.decisions ?? []).map((each, i) => ({ t, one: each, i }))), ...own.map((each, i) => ({ t: { ...draft, title: own.length > 1 ? each.ask : d.page, decisions: [each] }, one: each, i: 0, at: i }))]
+  }
+  const answersUnder = (one, d) => {
+    const asked = askedUnder(one, d)
+
+    return el('section', { class: 'sect answers', id: 'answers', hidden: !asked.length }, el('h2', { class: 'grouphead' }, asked.length > 1 ? 'Your decisions' : 'Your decision'),
+      el('div', { class: 'decides' }, asked.map(({ t, one: each, i, at }) => decisionBox(t.id ? t : { ...t, key: `new${at}` }, each, i, t.id && el('button', { class: 'onticket', onclick: () => openPeek(t) }, `#${t.id} ${t.title}`, icon('chevron-right'))))))
+  }
+  // The tickets a diagram goes with, and the other diagrams of those tickets.
+  const relatedTo = (d, project) => {
+    const mine = ticketsFor(d)
+    const others = [...new Map(mine.slice(0, 20).flatMap(diagramsFor).map(one => [`${one.project}/${one.page}`, one])).values()].filter(one => !(same(one.page, d.page) && same(one.project, project)))
+
+    return el('section', { class: 'sect answers', id: 'related', hidden: !mine.length }, el('h2', { class: 'grouphead' }, 'Goes with'),
+      mine.slice(0, 12).map(t => el('button', { class: 'link', onclick: () => openPeek(t) }, stageBadge(t.state, nameOf(t.state)), ` #${t.id} ${t.title}`)),
+      others.slice(0, 8).map(one => el('button', { class: 'link', onclick: () => go(one.project, one.page) }, icon(isDiagram(one) ? 'chart-dots-3' : 'file-text'), ' ', one.page)))
   }
   const decisionsPage = project => {
     const every = inProject(project).filter(t => t.state !== 'done').flatMap(t => (t.decisions ?? []).map((one, i) => ({ t, one, i, key: keyOf(t, one) })))
@@ -1021,7 +1131,7 @@ const TicketBubble = (host, on) => {
         old > 0 && el('button', { class: 'sc-btn xs', 'aria-pressed': String(!!state.answered), onclick: () => { state.answered = !state.answered; draw() } }, icon('history'), `Answered ${old}`)),
       !rows.length && el('p', { class: 'empty' }, 'Nothing to decide.'),
       groups.map(name => el('section', { class: 'sect' }, project === ALL && el('h2', { class: 'grouphead' }, name),
-        el('div', { class: 'decides' }, rows.filter(({ t }) => (t.group || 'No project') === name).map(({ t, one, i }) => decisionBox(t, one, i, el('button', { class: 'onticket', onclick: () => openPeek(t) }, `#${t.id} ${t.title}`, icon('chevron-right')))))))]
+        el('div', { class: 'decides' }, rows.filter(({ t }) => (t.group || 'No project') === name).map(({ t, one, i }) => decisionBox(t, one, i, [el('button', { class: 'onticket', onclick: () => openPeek(t) }, `#${t.id} ${t.title}`, icon('chevron-right')), diagramsFor(t).slice(0, 2).map(d => el('button', { class: 'onticket', onclick: () => go(d.project, d.page) }, icon('chart-dots-3'), d.page))])))))]
   }
 
   // When each request came in, when it was worked on and when it was finished, from the times its ticket keeps.
@@ -1038,7 +1148,7 @@ const TicketBubble = (host, on) => {
 
     return log.map((one, i) => ({ ...one, to: log[i + 1]?.at ?? (one.stage === 'done' ? one.at : Math.max(one.at, Date.now())) }))
   }
-  const views = (project, page) => el('span', { class: 'pair', role: 'group', 'aria-label': 'View' }, [['Board', 'layout-kanban'], ['Timeline', 'timeline'], ['Decisions', 'help-circle'], ...(project === ALL ? [['Bubble', 'circles']] : [])].map(([name, mark]) => el('button', { class: 'sc-btn xs', 'aria-pressed': String(page === name), onclick: () => go(project, name) }, icon(mark), name)))
+  const views = (project, page) => el('span', { class: 'pair', role: 'group', 'aria-label': 'View' }, [['Board', 'layout-kanban'], ['Timeline', 'timeline'], ['Decisions', 'help-circle'], ['Bubble', 'circles']].map(([name, mark]) => el('button', { class: 'sc-btn xs', 'aria-pressed': String(page === name), onclick: () => { if (name === 'Bubble' && project !== ALL) state.visit = project; go(name === 'Bubble' ? ALL : project, name) } }, icon(mark), name)))
   const ticksOf = (from, to) => {
     const step = to - from <= 1.5 * DAY ? 3 : 24 * Math.max(1, Math.ceil((to - from) / DAY / 8))
     const ticks = []
@@ -1066,7 +1176,7 @@ const TicketBubble = (host, on) => {
       const words = log.map((one, i) => `${i ? nameOf(one.stage) : `Asked, ${nameOf(one.stage).toLowerCase()}`} ${clock(one.at)}`).join('. ')
       const [end] = log.slice(-1)
       const took = end.stage === 'done' ? (end.at - log[0].at >= MINUTE ? `Done ${clock(end.at)}, after ${lasted(end.at - log[0].at)}` : `Done ${clock(end.at)}`) : `${nameOf(end.stage)} for ${lasted(to - end.at)}`
-      return el('button', { class: 'tl-row', 'aria-label': `${t.title}. ${words}`, onclick: () => openPeek(t) },
+      return el('button', { class: 'tl-row', 'data-ticket': t.id, 'aria-label': `${t.title}. ${words}`, onclick: () => openPeek(t) },
         el('span', { class: 'tl-name' }, el('b', {}, t.title), el('small', {}, took)),
         el('span', { class: 'tl-track' }, lines(),
           log.filter(one => one.to >= from && one.stage !== 'done').map(one => el('span', { class: `tl-bar ${one.stage}`, style: `--c:var(${LOOK[one.stage][2]});left:${x(one.at)}%;width:${x(one.to) - x(one.at)}%`, title: `${nameOf(one.stage)}: ${clock(one.at)}, ${lasted(one.to - one.at)}` })),
@@ -1102,10 +1212,12 @@ const TicketBubble = (host, on) => {
       if (inside === frame && inside.isConnected) {
         main.querySelector('.crumb').replaceWith(crumb)
         main.querySelector('.drawhead').replaceWith(head)
+        main.querySelector('#answers').replaceWith(answersUnder(one, d))
+        main.querySelector('#related').replaceWith(relatedTo(d, project))
         return
       }
       frame = inside
-      return put(main, crumb, el('h1', {}, title), head, inside)
+      return put(main, crumb, el('h1', {}, title), head, inside, answersUnder(one, d), relatedTo(d, project))
     }
     frame = undefined
     if (page === 'Bubble' && ball?.stage.isConnected) return ball.update(bubbleOf())
@@ -1195,25 +1307,28 @@ const TicketBubble = (host, on) => {
     }
     const reply = el('textarea', { id: `reply-${t.id}`, 'data-id': t.id, placeholder: 'Write your answer, or what you did' })
     reply.value = draft ?? t.reply ?? ''
+    const places = [['Board', 'layout-kanban'], ['Timeline', 'timeline'], t.decisions?.length > 0 && ['Decisions', 'help-circle'], !ball && t.state !== 'done' && ['Bubble', 'circles']].filter(Boolean)
+    const near = [diagramsFor(t).slice(0, 12), ticketsNear(t).slice(0, 12)]
     const inner = [
       el('h2', {}, t.title),
+      el('div', { class: 'field' }, el('span', {}, 'See it on'), el('span', { class: 'seeon' }, places.map(([name, mark]) => el('button', { class: 'sc-btn xs', onclick: () => show(t, name) }, icon(mark), name)))),
       el('div', { class: 'field' }, el('span', {}, 'Stage'), el('div', { class: 'stagepick', role: 'group', 'aria-label': 'Stage' }, STAGES.map(([s, n]) => el('button', { 'aria-pressed': String(t.state === s), onclick: () => change(t, { state: s }) }, stageBadge(s, n))))),
       el('div', { class: 'field' }, el('span', {}, 'Waiting on you'), el('label', {}, el('input', { type: 'checkbox', checked: !!t.you, onchange: e => change(t, { you: e.target.checked }) }), ' Needs your input')),
       t.due && el('div', { class: 'field' }, el('span', {}, 'Due'), el('span', {}, t.due)),
-      t.asked && part('What you asked', el('p', { class: 'say' }, t.asked)),
-      t.advice && part('What Claude recommends', el('p', { class: 'say' }, t.advice)),
+      t.asked && part('What you asked', el('p', { class: 'say' }, linked(t.asked, t.id))),
+      t.advice && part('What Claude recommends', el('p', { class: 'say' }, linked(t.advice, t.id))),
       t.decisions?.length > 0 && part(`Decisions, ${t.decisions.filter(one => one.answer).length} of ${t.decisions.length} made`, t.decisions.map((one, i) => decisionBox(t, one, i))),
       stepsOf('you', 'What you do'),
       t.you && t.state !== 'done' && el('div', { class: 'input' }, el('b', {}, icon('user-exclamation'), needs(t) ? `Waiting on you: ${needs(t)}` : 'Waiting on you'), reply,
         el('span', { class: 'pair' }, mic(`reply-${t.id}`, t.title), el('button', { class: 'sc-btn solid xs', onclick: () => { quiet(); const text = reply.value.trim(); if (!text) return toast('Write something first.'); change(t, { reply: text }).then(yes => yes && toast('Saved. Claude has it.')) } }, 'Send to Claude', icon('arrow-up-right'))),
         t.reply && el('div', { class: 'replied' }, 'Sent. Claude will see it.')),
       stepsOf('claude', 'What Claude does'),
-      t.note && part('Where it stands', el('p', { class: 'say' }, t.note)),
+      t.note && part('Where it stands', el('p', { class: 'say' }, linked(t.note, t.id))),
       part('When', historyOf(t).map((one, i, log) => el('div', { class: 'whenrow' }, stageBadge(one.stage, nameOf(one.stage)), el('span', {}, i ? clock(one.at) : `Asked ${clock(one.at)}`), one.stage !== 'done' && el('span', { class: 'end' }, i < log.length - 1 ? lasted(one.to - one.at) : `${lasted(one.to - one.at)} so far`)))),
-      (t.drawings ?? []).length > 0 && el('div', {}, el('div', { class: 'label', style: 'margin:12px 0 4px' }, 'Diagrams and pages'),
-        t.drawings.map(id => drawings.get(id.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 120))).filter(Boolean).map(d => el('button', { class: 'link', onclick: () => { close(); go(d.project, d.page) } }, d.page)))]
+      near[0].length > 0 && part('Diagrams and pages', near[0].map(d => el('button', { class: 'link', onclick: () => { close(); go(d.project, d.page) } }, icon(isDiagram(d) ? 'chart-dots-3' : 'file-text'), ' ', d.page))),
+      near[1].length > 0 && part('Related tickets', near[1].map(one => el('button', { class: 'link', onclick: () => openPeek(one) }, stageBadge(one.state, nameOf(one.state)), ` #${one.id} ${one.title}`)))]
     const tools = [el('button', { class: 'sc-btn xs', onclick: () => talk(chatOf(t)) }, icon('message'), 'Add to chat')]
-    const place = el('span', { class: 'crumb' }, t.group || ALL, t.page && [icon('chevron-right'), t.page])
+    const place = el('span', { class: 'crumb' }, el('button', { onclick: () => { close(); go(t.group || ALL) } }, t.group || ALL), t.page && [icon('chevron-right'), t.page])
     if (ball) {
       const was = ball.stage.querySelector('.bubin')
       const box = el('div', { class: 'bubin', role: 'dialog', 'aria-label': t.title }, el('div', { class: 'peekhead' }, el('button', { class: 'sc-btn xs', onclick: close }, icon('arrow-left'), 'Back to the bubble'), place, el('span', { class: 'x' }, tools)), inner)
@@ -1247,6 +1362,9 @@ const TicketBubble = (host, on) => {
     state.typed.clear()
     draw()
     main.scrollTo(0, 0)
+    arrive()
+    if (state.visit) ball?.visit(state.visit)
+    state.visit = ''
   })
 
   // Nothing is redrawn under somebody's typing: it waits until the box is left.
